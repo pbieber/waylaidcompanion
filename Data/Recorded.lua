@@ -567,27 +567,27 @@ ns.RECORDED_REWARDS = {
     } },
   },
   ["Durotar Supply and Logistics"] = {
-    [248196] = { npc = "Apothecary Durelle", time = 1795442639, items = {
+    [248196] = { npc = "Apothecary Durelle", time = 1795794549, items = {
       { id = 250381, name = "Recipe: Elixir of Lesser Spirit", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250367, name = "Recipe: Lesser Cleric's Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250388, name = "Recipe: Elixir of Lesser Intellect", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250378, name = "Recipe: Lesser Arcane Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250990, name = "Recipe: Mender's Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250978, name = "Recipe: Spellblasting Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250376, name = "Recipe: Lesser Mageblood Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250984, name = "Recipe: Frenzy Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250978, name = "Recipe: Spellblasting Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250383, name = "Recipe: Elixir of Greater Spirit", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250377, name = "Recipe: Greater Mageblood Elixir", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250997, name = "Recipe: Dragonfire Potion", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250369, name = "Recipe: Greater Cleric's Elixir", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250371, name = "Recipe: Elixir of Greater Fortitude", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250994, name = "Recipe: Potion of Venomous Blood", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250373, name = "Recipe: Elixir of the Owl", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250993, name = "Recipe: Major Mender's Potion", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250998, name = "Recipe: Potion of Elemental Purging", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250372, name = "Recipe: Elixir of Wicked Regeneration", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250379, name = "Recipe: Elixir of Nature Power", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250981, name = "Recipe: Major Spellblasting Potion", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250998, name = "Recipe: Potion of Elemental Purging", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250994, name = "Recipe: Potion of Venomous Blood", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250365, name = "Recipe: Elixir of the Phalanx", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250995, name = "Recipe: Caustic Smog Potion", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250364, name = "Recipe: Elixir of Cunning", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
@@ -685,7 +685,7 @@ ns.RECORDED_REWARDS = {
       { id = 21219, name = "Recipe: Sagefish Delight", price = 4050, quantity = 1, costs = {} },
       { id = 4536, name = "Shiny Red Apple", price = 21, quantity = 5, costs = {} },
     } },
-    [248199] = { npc = "Beneris", time = 1795442769, items = {
+    [248199] = { npc = "Beneris", time = 1796068939, items = {
       { id = 249483, name = "Formula: Soulstaff", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 249485, name = "Formula: Orb of Souls", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 249484, name = "Formula: Orb of Mystic Insight", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
@@ -841,7 +841,7 @@ ns.RECORDED_REWARDS = {
       { id = 252853, name = "Pattern: Prowler's Leather Bracers", price = 0, quantity = 1, standing = 6, costs = { { value = 90, name = "Merchant's Favor", icon = 135725 } } },
       { id = 271626, name = "Leatherworking Certification", price = 0, quantity = 1, costs = { { value = 1000, name = "Merchant's Favor", icon = 135725 } } },
     } },
-    [248202] = { npc = "Jim'bek", time = 1795442794, items = {
+    [248202] = { npc = "Jim'bek", time = 1796068972, items = {
       { id = 253892, name = "Pattern: Silky Boots", price = 0, quantity = 1, costs = { { value = 30, name = "Merchant's Favor", icon = 135725 } } },
       { id = 253898, name = "Pattern: Pearly Boots", price = 0, quantity = 1, costs = { { value = 30, name = "Merchant's Favor", icon = 135725 } } },
       { id = 253890, name = "Pattern: Pristine Boots", price = 0, quantity = 1, costs = { { value = 30, name = "Merchant's Favor", icon = 135725 } } },
