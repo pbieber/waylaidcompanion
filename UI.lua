@@ -27,7 +27,7 @@ local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 
 local Skin = ns.Skin
 local WIDTH, HEIGHT, MENU = 920, 640, 170
-local ROW, CELLS, HEAD = 22, 7, 20
+local ROW, CELLS, HEAD = 22, 8, 20
 local GREY, GOLD, GREEN, ORANGE = "ff808080", "ffffd100", "ff40d040", "ffff8040"
 
 local window, list, sortBar, note, scanBar, fillBar, wishBar
@@ -47,7 +47,9 @@ local function showTooltip(row)
   if type(tip) == "function" then tip = tip() end
   if entry.rightClick then
     local line = entry.rightClickTip or "Right-click: add to the wishlist."
-    if ns.db.wishClick == "shift" then line = line:gsub("^Right%-click", "Shift-right-click") end
+    if ns.db.wishClick == "shift" and not entry.plainRightClick then
+      line = line:gsub("^Right%-click", "Shift-right-click")
+    end
     line = ns.Color(GREY, line)
     tip = tip and (tip .. "\n" .. line) or line
   end
@@ -152,8 +154,10 @@ local function makeRow(parent)
   row:SetScript("OnClick", function(self, button)
     if button == "RightButton" then
       -- The wishlist's click: a right-click, or with the option a shift-right-click only.
+      -- An entry with `plainRightClick` (not the wishlist's) takes a plain one always.
       local shifted = IsShiftKeyDown and IsShiftKeyDown()
-      if ns.db.wishClick == "shift" and not shifted then return end
+      local plain = self.entry and self.entry.plainRightClick
+      if ns.db.wishClick == "shift" and not shifted and not plain then return end
       if self.entry and self.entry.rightClick then
         self.entry.rightClick()
         -- Flashed green, as a row the scan found cheaper, to show it went on the list.
@@ -184,6 +188,166 @@ local function columnOrder(key, n, default)
   local order = {}
   for c = 1, n do order[c] = c end
   return order
+end
+
+--- Whether column `i` of a page is hidden: as the player chose in the page's column menu
+--- (the arrow at the right of its headings), else `default`. The first never is.
+local function columnHidden(page, i, default)
+  if i == 1 then return false end
+  local saved = ns.db.hiddenColumns and ns.db.hiddenColumns[page]
+  if saved and saved[i] ~= nil then return saved[i] end
+  return default == true
+end
+
+-- The columns of the page drawn last, for its column menu and its headings' clicks:
+-- { page, spec, shown (the spec's number of each column shown) } (layout's).
+local columnChoice = nil
+
+-- The arrows after the heading of the column a page is sorted by.
+local SORT_UP = " |TInterface/Buttons/Arrow-Up-Up:12:12:0:-2|t"
+local SORT_DOWN = " |TInterface/Buttons/Arrow-Down-Up:12:12:0:2|t"
+
+--- A cell's text as a value to sort by: its number when it starts with one (not a count
+--- such as "20 x Linen Cloth"), else the text in lower case without colours or icons;
+--- nil when there is none.
+local function cellValue(text)
+  if type(text) == "number" then return text end
+  if type(text) ~= "string" then return nil end
+  local plain = text:gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+  plain = plain:match("^%s*(.-)%s*$")
+  if plain == "" then return nil end
+  if not plain:match("^%d+ x ") then
+    local n = plain:match("^[%+%-]?%d+%.?%d*")
+    if n then return tonumber(n) end
+  end
+  return plain:lower()
+end
+
+--- Sort a page's rows by the column the player clicked (ns.db.columnSort[page]: { col,
+--- desc }), within each group (between header rows). A row keeps the rows indented under
+--- it (a crate's materials) with it. A row sorts by its `sorts[col]` when it has `sorts`,
+--- else by its cell's text (cellValue); rows with nothing to sort by go last, as they were.
+--- A sort value { last = true, value } (a cost missing a part's price) goes after every
+--- whole value, whichever way, sorted among its kind by `value`.
+local function sortEntries(page, entries)
+  local by = ns.db.columnSort and ns.db.columnSort[page]
+  if not (by and by.col) then return end
+  local col, desc = by.col, by.desc == true
+  local function value(entry)
+    if entry.sorts then return entry.sorts[col] end
+    return cellValue(entry.cells and entry.cells[col])
+  end
+  local function before(a, b)
+    local x, y = a.value, b.value
+    -- After the whole values, before nothing at all: those marked last.
+    local lx, ly = type(x) == "table", type(y) == "table"
+    if lx ~= ly and x ~= nil and y ~= nil then return ly end
+    if lx then x = x.value end
+    if ly then y = y.value end
+    if x == nil or y == nil then
+      if x ~= nil then return true end
+      if y ~= nil then return false end
+      return a.i < b.i
+    end
+    if type(x) ~= type(y) then return (type(x) == "number") ~= desc end
+    if x == y then return a.i < b.i end
+    if desc then return x > y end
+    return x < y
+  end
+  local out, run = {}, {}
+  local function flush()
+    if #run == 0 then return end
+    local base = math.huge
+    for _, entry in ipairs(run) do base = math.min(base, entry.indent or 0) end
+    local units = {}
+    for _, entry in ipairs(run) do
+      if (entry.indent or 0) <= base or #units == 0 then
+        units[#units + 1] = { i = #units + 1, value = value(entry), rows = {} }
+      end
+      local rows = units[#units].rows
+      rows[#rows + 1] = entry
+    end
+    table.sort(units, before)
+    for _, unit in ipairs(units) do
+      for _, entry in ipairs(unit.rows) do out[#out + 1] = entry end
+    end
+    run = {}
+  end
+  for _, entry in ipairs(entries) do
+    if entry.header then
+      flush()
+      out[#out + 1] = entry
+    else
+      run[#run + 1] = entry
+    end
+  end
+  flush()
+  for i, entry in ipairs(out) do entries[i] = entry end
+end
+
+--- A page's columns, some of which the player can hide (its column menu), its rows sorted
+--- by the column the player clicked (sortEntries). `spec` lists
+--- every column as { width, heading, hidden (by default, until the player chooses),
+--- justify }, and `justify` ("RIGHT" or "CENTER") aligns its cells and heading (left
+--- without). The width of the columns hidden goes the share `first` (half without) to
+--- the first column, the rest to the others shown, each by its own width. Takes the
+--- hidden columns' cells out of the entries, and gives the columns' left edges (then
+--- the width), their headings, the page's own order (`order`,
+--- by spec) for the columns shown, the key the order the player drags them into is
+--- saved under (the page's own while all show, a key of its own for each set of columns
+--- otherwise), and each column's justify.
+local function layout(page, spec, entries, order, first)
+  columnChoice = { page = page, spec = spec }
+  sortEntries(page, entries)
+  local by = ns.db.columnSort and ns.db.columnSort[page]
+  local shown, place, spare, rest = {}, {}, 0, 0
+  for i, column in ipairs(spec) do
+    if columnHidden(page, i, column[3]) then
+      spare = spare + column[1]
+    else
+      shown[#shown + 1] = i
+      place[i] = #shown
+      if #shown > 1 then rest = rest + column[1] end
+    end
+  end
+  local widths, given = {}, 0
+  for n, i in ipairs(shown) do
+    widths[n] = spec[i][1]
+    if n > 1 and rest > 0 then
+      local more = math.floor(spare * (1 - (first or 0.5)) * spec[i][1] / rest)
+      widths[n], given = widths[n] + more, given + more
+    end
+  end
+  widths[1] = widths[1] + spare - given
+  columnChoice.shown = shown
+  local edges, headings, justify, x = {}, {}, {}, 0
+  for n, i in ipairs(shown) do
+    edges[n] = x
+    headings[n] = spec[i][2]
+    -- The column sorted by: an arrow after its heading.
+    if by and by.col == i then
+      local arrow = by.desc and SORT_DOWN or SORT_UP
+      local h = headings[n]
+      headings[n] = type(h) == "table" and { h[1] .. arrow, h[2] } or (tostring(h) .. arrow)
+    end
+    justify[n] = spec[i][4]
+    x = x + widths[n]
+  end
+  edges[#shown + 1] = x
+  local own = {}
+  for _, i in ipairs(order or {}) do
+    if place[i] then own[#own + 1] = place[i] end
+  end
+  if #own == 0 then own = nil end
+  if #shown == #spec then return edges, headings, own, page, justify end
+  for _, entry in ipairs(entries) do
+    if entry.cells then
+      local cells = {}
+      for n, i in ipairs(shown) do cells[n] = entry.cells[i] end
+      entry.cells = cells
+    end
+  end
+  return edges, headings, own, page .. ":" .. table.concat(shown, ","), justify
 end
 
 -- Portrait models load one at a time, in the order the rows asked (top first): asked all
@@ -394,15 +558,32 @@ local function makeList(parent)
     cell.text:SetJustifyH("LEFT")
     cell.text:SetWordWrap(false)
     cell:SetScript("OnEnter", function(self)
-      if not self.tip then return end
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
       GameTooltip:AddLine(self.label, 1, 0.82, 0)
-      GameTooltip:AddLine(self.tip, 1, 1, 1, true)
+      if self.tip then GameTooltip:AddLine(self.tip, 1, 1, 1, true) end
+      GameTooltip:AddLine("Click: sort by it (again: the other way, a third time: as the page has it). "
+        .. "Drag: move it.", 0.6, 0.6, 0.6, true)
       GameTooltip:Show()
     end)
     cell:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- A click sorts the page by the column: up, down, then back to the page's own order.
+    cell:SetScript("OnMouseDown", function() l.dragged = false end)
+    cell:SetScript("OnClick", function()
+      local choice = l.choice
+      if l.dragged or not (choice and choice.shown and choice.shown[i]) then return end
+      local col = choice.shown[i]
+      local by = ns.db.columnSort[choice.page]
+      if by and by.col == col then
+        if by.desc then ns.db.columnSort[choice.page] = nil else by.desc = true end
+      else
+        ns.db.columnSort[choice.page] = { col = col }
+      end
+      l.scroll:SetVerticalScroll(0)
+      refresh()
+    end)
     cell:RegisterForDrag("LeftButton")
     cell:SetScript("OnDragStart", function(self)
+      l.dragged = true
       if not l.key then return end
       GameTooltip:Hide()
       self.text:SetAlpha(0.4)
@@ -436,6 +617,88 @@ local function makeList(parent)
     l.head.cells[i] = cell
   end
 
+  -- At the right of the headings, an arrow that opens the page's column menu: a line per
+  -- column but the first, ticked while it shows; a click shows or hides it.
+  l.chooser = CreateFrame("Button", nil, l.head)
+  l.chooser:SetSize(20, HEAD)
+  l.chooser:SetPoint("LEFT", l.head, "RIGHT", 6, 0)
+  local arrow = l.chooser:CreateTexture(nil, "OVERLAY")
+  arrow:SetTexture("Interface/ChatFrame/ChatFrameExpandArrow")
+  arrow:SetSize(12, 12)
+  arrow:SetPoint("CENTER")
+  arrow:SetRotation(-math.pi / 2)
+  local lit = l.chooser:CreateTexture(nil, "HIGHLIGHT")
+  lit:SetAllPoints()
+  lit:SetColorTexture(1, 1, 1, 0.12)
+  local menu = CreateFrame("Frame", nil, l.chooser)
+  menu:SetPoint("TOPRIGHT", l.chooser, "BOTTOMRIGHT", 0, -2)
+  menu:SetFrameStrata("DIALOG")
+  menu:EnableMouse(true)
+  local back = Skin.Fill(menu, Skin.color.window, "BACKGROUND")
+  back:SetAllPoints()
+  Skin.Border(menu, Skin.color.choiceEdge, "BORDER")
+  menu:Hide()
+  menu.entries = {}
+  l.menu = menu
+
+  --- Fill the column menu from the page's columns.
+  local function fillMenu()
+    for _, e in ipairs(menu.entries) do e:Hide() end
+    local choice = l.choice
+    if not choice then return menu:Hide() end
+    local n = 0
+    for i = 2, #choice.spec do
+      n = n + 1
+      local e = menu.entries[n]
+      if not e then
+        e = Skin.Choice(menu, 176, 20)
+        -- A tick for a column that shows (the classic skin can't light a choice and still
+        -- take its click).
+        e.check = e:CreateTexture(nil, "OVERLAY")
+        e.check:SetTexture("Interface/Buttons/UI-CheckBox-Check")
+        e.check:SetSize(16, 16)
+        e.check:SetPoint("LEFT", 4, 0)
+        menu.entries[n] = e
+      end
+      local heading = choice.spec[i][2]
+      local label = type(heading) == "table" and heading[1] or heading
+      local hidden = columnHidden(choice.page, i, choice.spec[i][3])
+      e:ClearAllPoints()
+      e:SetPoint("TOPLEFT", 2, -2 - (n - 1) * 22)
+      e:SetText(hidden and ns.Color(GREY, label) or label)
+      e.check:SetShown(not hidden)
+      e:SetScript("OnClick", function()
+        ns.db.hiddenColumns[choice.page] = ns.db.hiddenColumns[choice.page] or {}
+        ns.db.hiddenColumns[choice.page][i] = not hidden
+        refresh()
+      end)
+      e:Show()
+    end
+    menu:SetSize(180, n * 22 + 2)
+  end
+
+  l.chooser:SetScript("OnClick", function()
+    GameTooltip:Hide()
+    if menu:IsShown() then menu:Hide() else menu:Show() fillMenu() end
+  end)
+  l.chooser:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOPRIGHT")
+    GameTooltip:SetText("Columns", 1, 0.82, 0)
+    GameTooltip:AddLine("Click to choose the columns this page shows.", 1, 1, 1, true)
+    GameTooltip:Show()
+  end)
+  l.chooser:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  l.head:HookScript("OnHide", function() menu:Hide() end)
+
+  --- The page's columns for its menu ({ page, spec } as layout keeps them), the menu
+  --- redrawn when open; no arrow for a page with only one column.
+  function l:SetChoice(choice)
+    if self.choice and choice and self.choice.page ~= choice.page then menu:Hide() end
+    self.choice = choice
+    self.chooser:SetShown(choice ~= nil and #choice.spec > 1)
+    if menu:IsShown() then fillMenu() end
+  end
+
   --- Show the portraits of rows that are wholly in view. A model is drawn over
   --- everything, and isn't cut off at the edge of the scrolling list like the rest of a
   --- row, so one partly out of view is hidden.
@@ -457,9 +720,11 @@ local function makeList(parent)
   --- last entry the width; `headings` names the columns, each a text or { text, tip }.
   --- `key` names the page, for the order its columns were dragged into, and `default`
   --- is the page's own order. The first column carries the row's icon wherever it is.
-  --- A header entry may have `right`, a text for its right-hand side, and `portrait`,
-  --- an NPC id.
-  function l:Set(entries, columns, headings, key, default)
+  --- A header entry may have `right`, a text for its right-hand side (in the rows' small
+  --- white type with `rightCell`), and `portrait`,
+  --- an NPC id. `justify` gives a column's alignment ("RIGHT" or "CENTER"; left without).
+  function l:Set(entries, columns, headings, key, default, justify)
+    justify = justify or {}
     local width = columns[#columns]
     local order = columnOrder(key, #columns - 1, default)
     local lefts, widths, x = {}, {}, 0
@@ -478,7 +743,9 @@ local function makeList(parent)
         cell:ClearAllPoints()
         cell:SetPoint("LEFT", left, 0)
         cell:SetWidth(lefts[c] + widths[c] - left - 6)
+        cell.text:SetJustifyH(justify[c] or "LEFT")
         cell.text:SetText(tip and (label .. " |cff808080(?)|r") or label)
+        label = label:gsub(" |T.-|t$", "")  -- (the tooltip's title without the sort arrow)
         cell.label, cell.tip = label, tip
         cell:Show()
       else
@@ -539,11 +806,18 @@ local function makeList(parent)
         else
           row.cells[1]:SetFontObject(classic and "GameFontNormal" or "GameFontHighlight")
         end
+        row.cells[1]:SetJustifyH("LEFT")
         row.cells[1]:SetText(text)
         for c = 2, CELLS do row.cells[c]:SetText("") end
         row.right:ClearAllPoints()
         row.right:SetPoint("RIGHT", entry.portrait and -(ROW + 8) or -6, 0)
         row.right:SetWidth(rightWidth)
+        row.right:SetFontObject(entry.rightCell and "GameFontHighlightSmall" or "GameFontHighlight")
+        if entry.rightCell or classic then
+          row.right:SetTextColor(1, 1, 1)
+        else
+          row.right:SetTextColor(Skin.color.dim[1], Skin.color.dim[2], Skin.color.dim[3])
+        end
         row.right:SetText(entry.right or "")
         setPortrait(row, entry.portrait)
         -- A header that sums up its rows' costs waits on the scan as they do.
@@ -558,7 +832,6 @@ local function makeList(parent)
         local striped = not entry.flat and i % 2 == 0
         row.stripe:SetColorTexture(1, 1, 1, striped and (classic and 0.04 or 0.03) or 0)
         row.bar:Hide()
-        row.arrow:Hide()
         row.right:SetText("")
         setPortrait(row, nil)
         if entry.icon then
@@ -569,15 +842,27 @@ local function makeList(parent)
         else
           row.icon:Hide()
         end
+        -- A row that folds open (`folded` true or false) has the fold arrow after its icon.
+        local fold = 0
+        if entry.folded ~= nil then
+          row.arrow:ClearAllPoints()
+          row.arrow:SetPoint("LEFT", lefts[1] + indent + ROW + 2, 0)
+          row.arrow:SetRotation(entry.folded and 0 or -math.pi / 2)
+          row.arrow:Show()
+          fold = 14
+        else
+          row.arrow:Hide()
+        end
         for c = 1, CELLS do
           local cell = row.cells[c]
           local value = entry.cells[c]
           if lefts[c] and value then
-            local left = lefts[c] + (c == 1 and indent + ROW + 4 or 0)
+            local left = lefts[c] + (c == 1 and indent + ROW + 4 + fold or 0)
             cell:ClearAllPoints()
             cell:SetPoint("LEFT", left, 0)
             cell:SetWidth(lefts[c] + widths[c] - left - 6)
             cell:SetFontObject("GameFontHighlightSmall")
+            cell:SetJustifyH(justify[c] or "LEFT")
             cell:SetText(value)
           else
             cell:SetText("")
@@ -608,18 +893,20 @@ local STATE_TEXT = {
 }
 
 --- What a writ's Cost column shows, as the Cost switch has it: the cost per repScale
---- reputation, or the writ and its material in all, either less the coin pouch's average
---- silver while that option is on (below 0 when the pouch pays more). nil when nothing has
---- a price.
+--- reputation or the writ and its material in all, both less the coin pouch's average
+--- silver (below 0 when the pouch pays more); or "buy", what buying the writ and its
+--- material costs now. nil when nothing has a price.
 local function writValue(cost)
   if not cost.perRep then return nil end
   if ns.db.writCost == "total" then return cost.net end
+  if ns.db.writCost == "buy" then return cost.total end
   return cost.perRep * ns.db.repScale
 end
 
---- The Cost column's heading: "Cost / 100 rep", or "Cost" for the absolute cost.
+--- The Cost column's heading: "Cost / 100 rep", "Cost" for the absolute cost, "Cost to buy".
 local function writCostHeading()
   if ns.db.writCost == "total" then return "Cost" end
+  if ns.db.writCost == "buy" then return "Cost to buy" end
   return "Cost / " .. ns.ScaleLabel(ns.db.repScale, "rep")
 end
 
@@ -808,6 +1095,41 @@ local function groupHeader(page, sort, group, text, startFolded, color, sub)
   }, folded
 end
 
+--- How many sets, a writ or crate with its material, are listed at the scanned price:
+--- the fewer of the writs or crates listed at or near their lowest price, and the sets
+--- the material listed at or near its lowest price fills. "" until a scan (or a
+--- purchase's search) has counted both.
+local costSort
+local function availableCount(lead, material, count)
+  local leads, mats = ns.Listed(lead), ns.Listed(material)
+  if not (leads and leads.low and mats and mats.low) then return nil end
+  return math.min(leads.low, math.floor(mats.low / math.max(1, count or 1)))
+end
+local function availableText(lead, material, count)
+  local n = availableCount(lead, material, count)
+  if not n then return "" end
+  return n > 0 and tostring(n) or ns.Color(GREY, "0")
+end
+
+--- A cost as a Cost column sorts by it: the copper; missing a part's price, after every
+--- whole cost (sortEntries); nil without prices.
+function costSort(value, partial)
+  if not (value and ns.HasPrices()) then return nil end
+  if partial then return { last = true, value = value } end
+  return value
+end
+
+-- The Today column in order: what can be handed in first, done last.
+local STATE_ORDER = { ready = 1, holding = 2, open = 3, done = 4 }
+
+--- The Available heading's tip, for writs or crates.
+local function availableTip(what, material)
+  return ("Sets you can buy at the scanned price: the %s, and the sets of their %s, listed "
+    .. "at or near the lowest price (within 10%%), whichever is fewer.\n"
+    .. "Counted by Scan AH's full download of the AH and by buying; a scan between "
+    .. "downloads keeps the last counts."):format(what, material)
+end
+
 local function writEntry(writ, sort, cost)
   local name, icon = ns.Item(writ.item, writ.name)
   local itemName = name
@@ -858,9 +1180,21 @@ local function writEntry(writ, sort, cost)
       second,
       "+" .. ns.WRIT_REP[writ.tier],
       costText(cost),
+      availableText(writ.writItem, writ.item, writ.count),
       ownedText(writ.writItem),
       npc and npc.zone or ns.Color(GREY, "Unknown"),
       STATE_TEXT[ns.WritState(writ)],
+    },
+    -- What each column sorts by (a click on its heading).
+    sorts = {
+      itemName:lower(),
+      sort == "profession" and writ.tier * 1000 + writ.skill or (writ.profession:lower() .. (" %03d"):format(writ.skill)),
+      ns.WRIT_REP[writ.tier],
+      costSort(writValue(cost), cost.partial),
+      availableCount(writ.writItem, writ.item, writ.count),
+      ns.AccountHoldings(writ.writItem).total,
+      npc and npc.zone:lower() or nil,
+      STATE_ORDER[ns.WritState(writ)],
     },
     click = function()
       if ns.AuctionHouseOpen() and ns.CanBuy() then
@@ -873,18 +1207,29 @@ local function writEntry(writ, sort, cost)
   }
 end
 
--- Writ, profession or tier, rep, cost per 100 rep, owned, zone, today.
-local WRIT_COLUMNS = { 0, 195, 290, 328, 432, 548, 655, 710 }
+-- Writ, profession or tier, rep, cost per 100 rep, available, owned, zone, today: widths,
+-- and the setting that hides a column (layout).
+local WRIT_WIDTHS = { 170, 90, 38, 100, 62, 90, 100, 60 }
+-- The columns hidden until the player chooses (the column menu): by the settings that
+-- hid them before there was a menu (false by default).
+local WRIT_HIDE = { [2] = "showProfession", [6] = "showOwned" }
+-- Cost right-aligned, Available centred (the same columns on the writs and crates pages).
+local ALIGN = { [4] = "RIGHT", [5] = "CENTER" }
 
 --- The Cost heading's tip, as the Cost switch has the cost shown.
 local function writCostTip()
-  local what = ns.db.writCost == "total" and "Writ and material"
-    or ("Writ and material per " .. ns.ScaleLabel(ns.db.repScale, "rep"))
-  if ns.db.writPouch ~= false then what = what .. ", less the coin pouch's average silver" end
+  local what
+  if ns.db.writCost == "buy" then
+    what = "What buying the writ and its material costs now"
+  else
+    what = (ns.db.writCost == "total" and "Writ and material"
+      or ("Writ and material per " .. ns.ScaleLabel(ns.db.repScale, "rep")))
+      .. ", less the coin pouch's average silver"
+  end
   return what .. ", at AH prices (your scan or Auctionator, newest; TSM where those have none or an old one).\n"
     .. "+ ?  a part has no price.\n"
     .. ("*  a price is %d+ days old.\n"):format(ns.OLD_PRICE_DAYS)
-    .. "Per rep or absolute: the Cost button at the bottom right. The scale: Options."
+    .. "Per rep, absolute or to buy: the Cost button at the bottom right. The scale: Options."
 end
 --- The Owned heading's tip, for writs or crates.
 local function ownedTip(what)
@@ -897,21 +1242,22 @@ local function costRank(cost)
   if not cost.perRep then return 3 end
   return cost.partial and 2 or 1
 end
-local COST_GROUPS = { "priced", "partial", "none" }
-local COST_HEADERS = {
-  priced = "Priced",
-  partial = "Price incomplete",
-  none = "No price",
-}
 
 pages.writs = {
   title = "Craftsman's Writs",
   search = true,
   sortKey = "writSort",
-  sorts = { { "level", "By tier" }, { "profession", "By profession" }, { "cost", "By cost" } },
+  -- How the list is grouped: by tier, by profession, or in one list. A click on a heading
+  -- sorts within the groups.
+  sorts = { { "level", "By tier" }, { "profession", "By profession" }, { "list", "One list" } },
   footer = "scan",
-  order = { 1, 2, 4, 5, 6, 7, 3 },  -- the reputation at the end of the row
+  order = { 1, 2, 4, 5, 6, 7, 8, 3 },  -- the reputation at the end of the row
   build = function()
+    -- "By cost" was a grouping before the headings sorted: one list, by its Cost column.
+    if ns.db.writSort == "cost" then
+      ns.db.writSort = "list"
+      ns.db.columnSort.writs = ns.db.columnSort.writs or { col = 4 }
+    end
     local sort = ns.db.writSort
     local term = searchTerm()
     local sorted, costs = {}, {}
@@ -924,14 +1270,6 @@ pages.writs = {
       end
     end
     table.sort(sorted, function(a, b)
-      if sort == "cost" then
-        -- Complete prices first, then those with a part unpriced, then none at all: a
-        -- figure missing the writ or its material would look cheaper than it is.
-        local ra, rb = costRank(costs[a]), costRank(costs[b])
-        if ra ~= rb then return ra < rb end
-        local x, y = writValue(costs[a]), writValue(costs[b])
-        if x and y and x ~= y then return x < y end
-      end
       if sort == "profession" then
         if a.profession ~= b.profession then return a.profession < b.profession end
         if a.tier ~= b.tier then return a.tier < b.tier end
@@ -946,8 +1284,8 @@ pages.writs = {
     local total, done = 0, 0
     for _, writ in ipairs(sorted) do
       local group
-      if sort == "cost" then
-        group = COST_GROUPS[costRank(costs[writ])]
+      if sort == "list" then
+        group = "all"
       elseif sort == "profession" then
         group = writ.profession
       else
@@ -955,8 +1293,8 @@ pages.writs = {
       end
       if group ~= last then
         last = group
-        if sort == "cost" then
-          head, folded = groupHeader("writs", sort, group, COST_HEADERS[group])
+        if sort == "list" then
+          head, folded = groupHeader("writs", sort, group, "All writs")
         elseif sort == "profession" then
           head, folded = groupHeader("writs", sort, group,
             withIcon(PROFESSION_HEADER_ICON[writ.profession], writ.profession))
@@ -977,25 +1315,35 @@ pages.writs = {
     local headings = {
       "Writ", sort == "profession" and "Tier" or "Profession", "Rep",
       { writCostHeading(), writCostTip() },
+      { "Available", availableTip("writs", "material") },
       { "Owned", ownedTip("Writs") }, "Zone", "Today",
     }
-    return entries, WRIT_COLUMNS, nil, headings
+    local spec = {}
+    for i, width in ipairs(WRIT_WIDTHS) do
+      spec[i] = { width, headings[i], WRIT_HIDE[i] ~= nil and ns.db[WRIT_HIDE[i]] == false, ALIGN[i] }
+    end
+    local columns, heads, order, key, justify = layout("writs", spec, entries, pages.writs.order, 0.25)
+    return entries, columns, nil, heads, order, key, justify
   end,
 }
 
--- Crate, profession or level, favor, cost, owned.
-local CRATE_COLUMNS = { 0, 270, 395, 455, 595, 710 }
+-- Crate, profession or level, favor, cost, available, owned: widths, and the setting that
+-- hides a column (layout).
+local CRATE_WIDTHS = { 230, 110, 55, 135, 70, 110 }
+local CRATE_HIDE = { [2] = "showProfession", [6] = "showOwned" }
 
 local TICK = "|TInterface/RaidFrame/ReadyCheck-Ready:12:12|t"
 local CHEAPEST = TICK .. " "
 
---- Whether the crates page shows a cost per favor (the Cost switch), not the absolute.
+--- Whether the crates page shows a cost per favor (the Cost switch), not the absolute or
+--- what buying costs.
 local function perFavor()
-  return ns.db.crateCost ~= "total"
+  return ns.db.crateCost ~= "total" and ns.db.crateCost ~= "buy"
 end
 
---- The Cost column's heading: "Cost / favor", "Cost / 100 favor", or "Cost".
+--- The Cost column's heading: "Cost / favor", "Cost / 100 favor", "Cost", "Cost to buy".
 local function crateCostHeading()
+  if ns.db.crateCost == "buy" then return "Cost to buy" end
   if not perFavor() then return "Cost" end
   return "Cost / " .. ns.ScaleLabel(ns.db.favorScale, "favor")
 end
@@ -1003,23 +1351,30 @@ end
 --- The Cost heading's tip, as the Cost switch has the cost shown.
 local function crateCostTip()
   local what = "The crate and one material"
-  if perFavor() then
+  if ns.db.crateCost == "buy" then
+    what = "What buying the crate and one material costs now"
+  elseif perFavor() then
     what = what .. " per " .. ns.ScaleLabel(ns.db.favorScale, "Merchant's Favor")
-      .. (ns.db.crateRefund ~= false and ", less the quest reward silver" or "")
+      .. ", less the quest reward silver"
+  else
+    what = what .. ", less the quest reward silver"
   end
   return what .. ", at AH prices (your scan or Auctionator, newest; TSM where those have none or an old one).\n"
     .. "On a crate: its cheapest material. On a material: that one.\n"
     .. CHEAPEST .. " the crate's cheapest material.\n"
     .. "+ ?  a part has no price.\n"
     .. ("*  a price is %d+ days old.\n"):format(ns.OLD_PRICE_DAYS)
-    .. "Per favor or absolute: the Cost button at the bottom right. The scale: Options."
+    .. "Per favor, absolute or to buy: the Cost button at the bottom right. The scale: Options."
 end
 
 --- What a crate's or a bundle's Cost column shows: the cost per favorScale favor, or in
---- all. nil when nothing has a price, or per favor while the favor is unknown.
+--- all, both less the quest reward silver; or what buying it costs now. nil when nothing
+--- has a price, or per favor while the favor is unknown.
 local function crateValue(part)
   if perFavor() then return part.perFavor and part.perFavor * ns.db.favorScale end
-  return (part.total or 0) > 0 and part.net or nil
+  if (part.total or 0) <= 0 then return nil end
+  if ns.db.crateCost == "buy" then return part.total end
+  return part.net
 end
 
 --- A crate's or a bundle's Cost column: the money, "+ ?" when a part of it has no price
@@ -1064,20 +1419,6 @@ local function crateCostLines(lines, crate, cost, bundle, name)
   end
 end
 
---- Where a crate goes when sorted by cost: 1 priced, 2 a part unpriced, 3 the favor it
---- pays is unknown (per favor only), 4 no price at all.
-local function crateRank(cost)
-  if crateValue(cost) then return cost.partial and 2 or 1 end
-  if perFavor() and not cost.favor and cost.total > 0 then return 3 end
-  return 4
-end
-local CRATE_COST_GROUPS = { "priced", "partial", "favor", "none" }
-local CRATE_COST_HEADERS = {
-  priced = "Priced, cheapest first",
-  partial = "Price incomplete",
-  favor = "Merchant's Favor unknown, cheapest first",
-  none = "No price",
-}
 
 --- The Merchant's Favor column for a crate, the amount in its quality's colour (white
 --- or green), and the line for its tooltip.
@@ -1093,11 +1434,14 @@ pages.crates = {
   title = "Waylaid Crates",
   search = true,
   sortKey = "crateSort",
-  sorts = { { "level", "By tier" }, { "profession", "By profession" }, { "cost", "By cost" } },
+  sorts = { { "level", "By tier" }, { "profession", "By profession" }, { "list", "One list" } },
   footer = "scan",
   build = function()
+    if ns.db.crateSort == "cost" then
+      ns.db.crateSort = "list"
+      ns.db.columnSort.crates = ns.db.columnSort.crates or { col = 4 }
+    end
     local sort = ns.db.crateSort
-    local byCost = sort == "cost"
     local kindOrder = {}
     for i, kind in ipairs(ns.CRATE_KINDS) do kindOrder[kind] = i end
     -- Searched: a crate whose name, profession or tier matches shows with all its
@@ -1122,17 +1466,6 @@ pages.crates = {
       end
     end
     table.sort(sorted, function(a, b)
-      if byCost then
-        -- Whole prices first, cheapest first (per favor or absolute, as shown); then those
-        -- missing a part; then those whose favor nobody knows yet, by what they cost; then
-        -- no price at all.
-        local ca, cb = costs[a], costs[b]
-        local ra, rb = crateRank(ca), crateRank(cb)
-        if ra ~= rb then return ra < rb end
-        local x, y = crateValue(ca), crateValue(cb)
-        if ra == 3 then x, y = ca.total, cb.total end
-        if x and y and x ~= y then return x < y end
-      end
       if sort == "profession" then
         if a.kind ~= b.kind then return kindOrder[a.kind] < kindOrder[b.kind] end
         if a.tier ~= b.tier then return a.tier < b.tier end
@@ -1149,8 +1482,8 @@ pages.crates = {
     for _, crate in ipairs(sorted) do
       local cost = costs[crate]
       local group
-      if byCost then
-        group = CRATE_COST_GROUPS[crateRank(cost)]
+      if sort == "list" then
+        group = "all"
       elseif sort == "profession" then
         group = crate.kind
       else
@@ -1158,8 +1491,8 @@ pages.crates = {
       end
       if group ~= last then
         last = group
-        if byCost then
-          entries[#entries + 1], folded = groupHeader("crates", sort, group, CRATE_COST_HEADERS[group])
+        if sort == "list" then
+          entries[#entries + 1], folded = groupHeader("crates", sort, group, "All crates")
         elseif sort == "profession" then
           entries[#entries + 1], folded = groupHeader("crates", sort, group,
             withIcon(CRATE_HEADER_ICON[crate.kind], crate.kind), nil, nil, ns.CRATE_SKILL[crate.kind])
@@ -1219,27 +1552,28 @@ pages.crates = {
             second,
             favor,
             crateCostText(cost, cost),
+            cost.cheapest and availableText(crate.item, cost.cheapest.item, cost.cheapest.count) or "",
             ownedText(crate.item),
           },
+          sorts = {
+            crate.name:lower(),
+            sort == "profession" and crate.tier or crate.kind:lower(),
+            ns.CrateFavor(crate),
+            costSort(crateValue(cost), cost.partial),
+            cost.cheapest and availableCount(crate.item, cost.cheapest.item, cost.cheapest.count) or nil,
+            ns.AccountHoldings(crate.item).total,
+          },
         }
-        -- Sorted by cost, a crate's materials are too, cheapest first.
         local bundles = {}
         for _, bundle in ipairs(crate.bundles) do
           if not term or crateHit[crate] or bundleHit[bundle] then bundles[#bundles + 1] = bundle end
-        end
-        if byCost then
-          table.sort(bundles, function(a, b)
-            local x, y = cost.bundles[a].material, cost.bundles[b].material
-            if (x == nil) ~= (y == nil) then return x ~= nil end
-            if x and y and x ~= y then return x < y end
-            return a.name < b.name
-          end)
         end
         for _, bundle in ipairs(bundles) do
           local name, bundleIcon = ns.Item(bundle.item, bundle.name)
           local label = ("%d x %s"):format(bundle.count, name)
           local have = ns.Count(bundle.item)
           local color = have >= bundle.count and GREEN or (have > 0 and GOLD or GREY)
+          local inBags = ns.Color(color, ("%d / %d"):format(have, bundle.count))
           local part = cost.bundles[bundle]
           local cheapest = bundle == cost.cheapest
           -- A click opens the window that fills crates with it and, for a crafted
@@ -1284,12 +1618,15 @@ pages.crates = {
               return lines
             end,
             cells = {
-              itemColored(bundle.item, nil, label),
-              ns.Color(color, ("%d / %d"):format(have, bundle.count)),
+              -- What the bags hold of it: in the second column, else after the name.
+              itemColored(bundle.item, nil, label)
+                .. (columnHidden("crates", 2, ns.db.showProfession == false) and ("  " .. inBags) or ""),
+              inBags,
               "",
               -- A material without a price can't say what filling the crate with it costs.
               part.material and ((cheapest and CHEAPEST or "") .. crateCostText(part, cost))
                 or (ns.HasPrices() and ns.Color(GREY, "no price") or ""),
+              availableText(crate.item, bundle.item, bundle.count),
               "",
             },
           }
@@ -1297,11 +1634,19 @@ pages.crates = {
       end
     end
     if term and #entries == 0 then entries[1] = noMatch(term) end
-    return entries, CRATE_COLUMNS, nil, {
+    local headings = {
       "Crate", sort == "profession" and "Tier" or "Profession", "Favor",
       { crateCostHeading(), crateCostTip() },
+      { "Available", availableTip("crates", "cheapest material") },
       { "Owned", ownedTip("Crates") },
     }
+    local spec = {}
+    for i, width in ipairs(CRATE_WIDTHS) do
+      spec[i] = { width, headings[i], CRATE_HIDE[i] ~= nil and ns.db[CRATE_HIDE[i]] == false, ALIGN[i] }
+    end
+    -- A quarter of the hidden width to the first column, as on the writs page.
+    local columns, heads, order, key, justify = layout("crates", spec, entries, pages.crates.order, 0.25)
+    return entries, columns, nil, heads, order, key, justify
   end,
 }
 
@@ -1416,7 +1761,7 @@ local function writsCost(writs)
     if cost.age and (not out.age or cost.age > out.age) then out.age = cost.age end
   end
   out.rep = rep
-  if priced then out.net, out.perRep = net, net / rep end
+  if priced then out.net, out.perRep, out.total = net, net / rep, out.writs + out.materials end
   return out
 end
 
@@ -1484,6 +1829,8 @@ pages.turnins = {
   sorts = { { "name", "By name" }, { "cost", "By cost" }, { "rep", "By rep" } },
   footer = "scan",
   scanScope = "writs",  -- its scan and Cost switch are the writs page's
+  -- Its two views have columns of their own (and the writs view's own drag order).
+  columnsKey = function() return ns.db.turninRows == "writ" and "turnins:writ" or "turnins" end,
   build = function()
     local entries = {}
     local term = searchTerm()
@@ -1641,6 +1988,10 @@ pages.turnins = {
               state == "open" and "Open" or STATE_TEXT[state],
               row.cost.done and "" or costText(row.cost),
             }
+            e.sorts = {
+              e.sorts[1], npc.name:lower(), STATE_ORDER[state],
+              not row.cost.done and costSort(writValue(row.cost), row.cost.partial) or nil,
+            }
             entries[#entries + 1] = e
           end
         else
@@ -1682,6 +2033,8 @@ pages.turnins = {
               end,
               cells = { npc.name, ("%.1f, %.1f"):format(npc.x, npc.y), status,
                 stopCost.done and "" or costText(stopCost) },
+              sorts = { npc.name:lower(), npc.x * 1000 + npc.y, stop.open > 0 and -stop.held or 1,
+                not stopCost.done and costSort(writValue(stopCost), stopCost.partial) or nil },
               -- At the auction house: buy this recipient's writs and material (Buy.lua).
               click = function()
                 if ns.AuctionHouseOpen() and ns.CanBuy() then ns.BuyForStop(stop) else ns.OpenMap(npc.map) end
@@ -1854,6 +2207,223 @@ learnEvents:SetScript("OnEvent", function(_, event, text)
   end
 end)
 
+--- The character's professions and their skill: { ["Alchemy"] = 225 }, by the names the
+--- game gives (the same as a recipe's item subtype).
+local function professionSkills()
+  local out = {}
+  if GetNumSkillLines and GetSkillLineInfo then
+    local ok, n = pcall(GetNumSkillLines)
+    for i = 1, (ok and tonumber(n)) or 0 do
+      local name, isHeader, _, rank = GetSkillLineInfo(i)
+      if type(name) == "string" and not isHeader and tonumber(rank) then out[name] = tonumber(rank) end
+    end
+  end
+  if next(out) == nil and GetProfessions and GetProfessionInfo then
+    for _, index in pairs({ GetProfessions() }) do
+      local name, _, rank = GetProfessionInfo(index)
+      if type(name) == "string" and tonumber(rank) then out[name] = tonumber(rank) end
+    end
+  end
+  return out
+end
+
+local PACK_KODO = 262766
+local FAVOR_ICON = 135725
+
+--- Whether the character has an item, in its bags or bank.
+local function holds(id)
+  return GetItemCount and (GetItemCount(id, true) or 0) > 0
+end
+
+--- What this character ignores in the favor needed (a right-click on its row): recipes
+--- and the Pack Kodo by item, the certifications as one: { [item id or "certifications"]
+--- = true }.
+local function favorSkipped()
+  local key = ns.Character()
+  ns.db.favorSkip[key] = ns.db.favorSkip[key] or {}
+  return ns.db.favorSkip[key]
+end
+
+--- The Merchant's Favor the character still needs, below the shops: the recipes it has
+--- the skill for and hasn't learned, by profession, each profession folding open to list
+--- them; the certifications of its professions it neither holds nor knows; and the Pack
+--- Kodo. A recipe right-clicked in a list, the certifications or the Kodo right-clicked,
+--- are ignored, not counted and listed last, until right-clicked again.
+local function favorSummary(shops)
+  local skills = professionSkills()
+  local skipped = favorSkipped()
+  local recipes, certs, kodo = {}, { favor = 0, names = {} }, nil
+  for _, s in ipairs(shops) do
+    local skill = s.profession and skills[s.profession]
+    for _, item in ipairs(s.shop.items) do
+      local favor = favorCost(item)
+      if favor then
+        local name = ns.Item(item.id, item.name)
+        local class = GetItemInfoInstant and select(6, GetItemInfoInstant(item.id))
+        if item.id == PACK_KODO then
+          kodo = { item = item, favor = favor, done = learned(item.id, name) or holds(item.id) }
+        elseif skill and class == RECIPE_CLASS then
+          local p = recipes[s.profession] or { profession = s.profession, icon = s.icon, favor = 0, count = 0,
+            unknown = 0, skipped = 0, items = {} }
+          recipes[s.profession] = p
+          local needs = recipeSkill(item.id, s.profession)
+          if not learned(item.id, name) then
+            if not needs then
+              p.unknown = p.unknown + 1
+            elseif needs <= skill then
+              p.items[#p.items + 1] = { item = item, name = name, favor = favor, skill = needs }
+              if skipped[item.id] then
+                p.skipped = p.skipped + 1
+              else
+                p.favor, p.count = p.favor + favor, p.count + 1
+              end
+            end
+          end
+        elseif skill and not (learned(item.id, name) or holds(item.id)) then
+          certs.favor = certs.favor + favor
+          certs.names[#certs.names + 1] = s.profession
+        end
+      end
+    end
+  end
+  local list = {}
+  for _, p in pairs(recipes) do list[#list + 1] = p end
+  table.sort(list, function(a, b) return a.profession < b.profession end)
+  if #list == 0 and not kodo then return {} end
+
+  local function favorText(n, unknown)
+    return ("|T%d:0|t %d Merchant's Favor"):format(FAVOR_ICON, n) .. ((unknown or 0) > 0 and " + ?" or "")
+  end
+  local certsIgnored, kodoIgnored = skipped.certifications == true, kodo and skipped[kodo.item.id] == true
+  local total, unknown = (certsIgnored and 0 or certs.favor)
+    + ((kodo and not kodo.done and not kodoIgnored) and kodo.favor or 0), 0
+  for _, p in ipairs(list) do total, unknown = total + p.favor, unknown + p.unknown end
+  local out = {}
+  -- The total on the right, written as the rows below write theirs.
+  local header, folded = groupHeader("rewards", "favor", "summary", "Merchant's Favor still needed")
+  header.right, header.rightCell = favorText(total, unknown), true
+  out[1] = header
+  if folded then return out end
+  for _, p in ipairs(list) do
+    local status = p.count > 0 and ("%d recipe%s"):format(p.count, p.count == 1 and "" or "s")
+      or (p.skipped > 0 and "") or (p.unknown == 0 and CHEAPEST .. ns.Color(GREEN, "All learned"))
+      or ns.Color(GREY, "Loading")
+    if p.skipped > 0 then
+      status = status .. ns.Color(GREY, ("%s%d ignored"):format(p.count > 0 and ", " or "", p.skipped))
+    end
+    -- Folded until clicked open, remembered as the groups are.
+    local foldKey = "rewards:favorlist:" .. p.profession
+    local folded
+    if #p.items > 0 then folded = ns.db.collapsed[foldKey] ~= false end
+    out[#out + 1] = {
+      icon = p.icon,
+      tip = ("%s recipes you have the skill for (%d) and haven't learned."):format(p.profession, skills[p.profession])
+        .. (p.unknown > 0 and ("\n%d not read yet: + ?"):format(p.unknown) or "")
+        .. (#p.items > 0 and ("\nClick: %s the list. Right-click a recipe in it to ignore it."):format(
+          folded and "show" or "hide") or ""),
+      cells = { p.profession .. " recipes", "", favorText(p.favor, p.unknown), status },
+      folded = folded,
+      click = folded ~= nil and function()
+        ns.db.collapsed[foldKey] = not folded
+        refresh()
+      end or nil,
+    }
+    if folded == false then
+      -- Ignored recipes last.
+      table.sort(p.items, function(a, b)
+        local x, y = skipped[a.item.id] == true, skipped[b.item.id] == true
+        if x ~= y then return y end
+        if a.favor ~= b.favor then return a.favor < b.favor end
+        if a.skill ~= b.skill then return a.skill < b.skill end
+        return a.name < b.name
+      end)
+      for _, r in ipairs(p.items) do
+        local ignored = skipped[r.item.id]
+        local name, icon = r.name, select(2, ns.Item(r.item.id, r.item.name))
+        local quality = GetItemInfo and select(3, GetItemInfo(r.item.id))
+        local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+        if ignored then
+          name = ns.Color(GREY, name)
+        elseif color and color.hex then
+          name = color.hex .. name .. "|r"
+        end
+        name = name .. ns.Color(GREY, (" (%d)"):format(r.skill))
+        local cost = favorText(r.favor)
+        out[#out + 1] = {
+          icon = icon or r.item.icon,
+          item = r.item.id,
+          indent = 16,
+          cells = {
+            name,
+            r.item.standing and ns.StandingName(r.item.standing) or ns.Color(GREY, "None"),
+            ignored and ns.Color(GREY, cost) or cost,
+            ignored and ns.Color(GREY, "Ignored") or "",
+          },
+          -- Not the wishlist's click: a plain right-click, whatever that option says.
+          plainRightClick = true,
+          rightClick = function()
+            skipped[r.item.id] = (not ignored) or nil
+            refresh()
+          end,
+          rightClickTip = ignored and "Right-click: count it in the favor needed again."
+            or "Right-click: ignore it in the favor needed.",
+        }
+      end
+    end
+  end
+  --- A right-click on a row with favor still to pay: ignore it, or count it again.
+  local function ignorable(entry, key, ignored)
+    entry.plainRightClick = true
+    entry.rightClick = function()
+      skipped[key] = (not ignored) or nil
+      refresh()
+    end
+    entry.rightClickTip = ignored and "Right-click: count it in the favor needed again."
+      or "Right-click: ignore it in the favor needed."
+    if ignored then
+      entry.cells[3] = ns.Color(GREY, entry.cells[3])
+      entry.cells[4] = ns.Color(GREY, "Ignored")
+    end
+    return entry
+  end
+  -- The certifications and the Kodo, an ignored one after the other.
+  local rest = {}
+  if #list > 0 then
+    table.sort(certs.names)
+    local entry = {
+      icon = "Interface/Icons/INV_Misc_Note_01",
+      tip = "The certifications of your professions you don't have.",
+      cells = {
+        "Certifications", "", favorText(certs.favor),
+        #certs.names > 0 and table.concat(certs.names, ", ") or (CHEAPEST .. ns.Color(GREEN, "All held")),
+      },
+    }
+    if #certs.names > 0 then ignorable(entry, "certifications", certsIgnored) end
+    rest[#rest + 1] = { entry = entry, last = #certs.names > 0 and certsIgnored }
+  end
+  if kodo then
+    local name, icon = ns.Item(kodo.item.id, kodo.item.name)
+    local entry = {
+      icon = icon or kodo.item.icon,
+      item = kodo.item.id,
+      cells = {
+        kodoIgnored and not kodo.done and ns.Color(GREY, name) or name,
+        kodo.item.standing and ns.StandingName(kodo.item.standing) or "",
+        favorText(kodo.done and 0 or kodo.favor),
+        kodo.done and (CHEAPEST .. ns.Color(GREEN, "Learned")) or "",
+      },
+    }
+    if not kodo.done then ignorable(entry, kodo.item.id, kodoIgnored) end
+    rest[#rest + 1] = { entry = entry, last = not kodo.done and kodoIgnored }
+  end
+  for _, last in ipairs({ false, true }) do
+    for _, r in ipairs(rest) do
+      if (r.last == true) == last then out[#out + 1] = r.entry end
+    end
+  end
+  return out
+end
+
 pages.rewards = {
   title = "Rewards",
   search = true,
@@ -1948,6 +2518,9 @@ pages.rewards = {
       end
     end
     if term and #entries == 0 then entries[1] = noMatch(term) end
+    if not term then
+      for _, entry in ipairs(favorSummary(shops)) do entries[#entries + 1] = entry end
+    end
     local note = ("%d quartermaster%s seen. Open another's shop to add it.")
       :format(#shops, #shops == 1 and "" or "s")
     return entries, REWARD_COLUMNS, note, headings
@@ -2120,26 +2693,47 @@ local function costScale(scope)
   return ns.ScaleLabel(ns.db.favorScale, "favor")
 end
 
+-- The ways the cost switch shows cost, in the order a click goes through them.
+local COST_MODES = { "per", "total", "buy" }
+
+--- The way a page shows cost now: "per", "total" or "buy".
+local function costMode(scope)
+  local mode = ns.db[COST_KEYS[scope]]
+  return (mode == "total" or mode == "buy") and mode or "per"
+end
+
 --- The cost switch's label: how the page shows cost now.
 local function costSwitchText(scope)
-  if ns.db[COST_KEYS[scope]] == "total" then return "Cost: Absolute" end
+  local mode = costMode(scope)
+  if mode == "total" then return "Cost: Absolute" end
+  if mode == "buy" then return "Cost: To buy" end
   return "Cost: Per " .. costScale(scope)
 end
 
---- The cost switch's tip: both ways, the one shown first in white.
+--- The cost switch's tip: each way, the one shown in white.
 local function costTip(button)
   local scope = scanBar.scope
-  local key = COST_KEYS[scope]
-  if not key then return end
-  local per = scope == "writs"
-    and ("Per %s: the writ and its material for that much reputation."):format(costScale(scope))
-    or ("Per %s: the crate and a material for that much Merchant's Favor."):format(costScale(scope))
-  local total = scope == "writs" and "Absolute: what one writ costs." or "Absolute: what one filled crate costs."
-  local absolute = ns.db[key] == "total"
+  if not COST_KEYS[scope] then return end
+  local writs = scope == "writs"
+  local text = {
+    per = writs
+      and ("Per %s: the writ and its material for that much reputation, less the coin pouch's average silver."):format(costScale(scope))
+      or ("Per %s: the crate and a material for that much Merchant's Favor, less the quest reward silver."):format(costScale(scope)),
+    total = writs and "Absolute: what one writ costs, less the coin pouch's average silver."
+      or "Absolute: what one filled crate costs, less the quest reward silver.",
+    buy = writs and "To buy: what the writ and its material cost to buy now."
+      or "To buy: what the crate and a material cost to buy now.",
+  }
+  local mode = costMode(scope)
   GameTooltip:SetOwner(button, "ANCHOR_TOPRIGHT")
   GameTooltip:SetText("Cost", 1, 0.82, 0)
-  GameTooltip:AddLine(absolute and total or per, 1, 1, 1, true)
-  GameTooltip:AddLine(absolute and per or total, 0.6, 0.6, 0.6, true)
+  for _, m in ipairs(COST_MODES) do
+    if m == mode then
+      GameTooltip:AddLine(text[m], 1, 1, 1, true)
+    else
+      GameTooltip:AddLine(text[m], 0.6, 0.6, 0.6, true)
+    end
+  end
   GameTooltip:AddLine("Click to switch. The scale: Options.", 0.6, 0.6, 0.6, true)
   GameTooltip:Show()
 end
@@ -2149,6 +2743,9 @@ local function updateScanBar()
   if not scanBar then return end
   local p = ns.ScanProgress()
   local bar, button = scanBar.bar, scanBar.button
+  scanBar.quick:SetChecked(ns.db.quickScan == true)
+  scanBar.quick:SetEnabled(not p.running)
+  if p.running then scanBar.quick.label:SetTextColor(0.5, 0.5, 0.5) else scanBar.quick.label:SetTextColor(1, 1, 1) end
   if p.running then
     button:SetText("Stop scan")
     button:Enable()
@@ -2157,7 +2754,11 @@ local function updateScanBar()
     bar:SetStatusBarColor(0.2, 0.55, 0.25)
     -- Name what is being scanned when it isn't this page's items.
     local what = p.scope ~= scanBar.scope and (SCAN_NAMES[p.scope or "all"] .. ": ") or ""
-    bar.text:SetText(("%s%d / %d  %s"):format(what, p.done, p.total, p.item or ""))
+    if p.plain then
+      bar.text:SetText(what .. (p.item or ""))
+    else
+      bar.text:SetText(("%s%d / %d  %s"):format(what, p.done, p.total, p.item or ""))
+    end
     return
   end
   button:SetText("Scan AH")
@@ -2170,7 +2771,15 @@ local function updateScanBar()
   if not ns.CanScan() then
     text = "No AH search on this client."
   elseif ns.AuctionHouseOpen() then
-    text = "Ready to scan."
+    local wait = ns.db.scanMode ~= "search" and ns.DownloadWait and ns.DownloadWait()
+    if wait == 0 then
+      text = "Ready: downloads the whole AH."
+    elseif wait then
+      text = ("Ready to %s. Full download in %d min."):format(ns.db.quickScan and "quick scan" or "scan",
+        math.ceil(wait / 60))
+    else
+      text = "Ready to scan."
+    end
   else
     text = "Open the AH to scan."
   end
@@ -2191,8 +2800,21 @@ function refresh()
     if name ~= page.panel then panel:Hide() end
   end
   if page.build then
-    local entries, columns, text, headings = page.build()
-    list:Set(entries, columns, headings, pages[key] and key or "overview", page.order)
+    -- A page whose columns can hide gives their order and the key it is saved under too.
+    columnChoice = nil
+    local entries, columns, text, headings, order, columnKey, justify = page.build()
+    -- A page that doesn't lay its columns out itself: as they are, any the player hid out.
+    if not columnChoice and columns and headings then
+      local spec = {}
+      for i = 1, #columns - 1 do
+        spec[i] = { columns[i + 1] - columns[i], headings[i] or "", false, justify and justify[i] }
+      end
+      local own = page.columnsKey and page.columnsKey() or (pages[key] and key or "overview")
+      columns, headings, order, columnKey, justify = layout(own, spec, entries, order or page.order)
+    end
+    list:SetChoice(columnChoice)
+    list:Set(entries, columns, headings, columnKey or (pages[key] and key or "overview"), order or page.order,
+      justify)
     note:SetText(text or "")
     list.head:Show()
     list.scroll:Show()
@@ -2536,15 +3158,53 @@ local function build()
   scanBar.cost:SetScript("OnClick", function(self)
     local key = COST_KEYS[scanBar.scope]
     if not key then return end
-    ns.db[key] = ns.db[key] == "total" and "per" or "total"
+    local mode = costMode(scanBar.scope)
+    for i, m in ipairs(COST_MODES) do
+      if m == mode then ns.db[key] = COST_MODES[i % #COST_MODES + 1] break end
+    end
     refresh()
     if GameTooltip:IsOwned(self) then costTip(self) end
   end)
   scanBar.cost:SetScript("OnEnter", function(self) costTip(self) end)
   scanBar.cost:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+  -- Beside the button, the quick scan's box: between full downloads, search fewer items.
+  local quick = CreateFrame("CheckButton", nil, scanBar, "UICheckButtonTemplate")
+  scanBar.quick = quick
+  quick:SetSize(22, 22)
+  quick:SetPoint("LEFT", scanBar.button, "RIGHT", 6, 0)
+  quick.label = quick:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  quick.label:SetPoint("LEFT", quick, "RIGHT", 1, 0)
+  quick.label:SetText("Quick scan")
+  quick:SetHitRectInsets(0, -((tonumber(quick.label:GetStringWidth()) or 56) + 4), 0, 0)
+  quick:SetScript("OnClick", function(self)
+    ns.db.quickScan = self:GetChecked() and true or nil
+    updateScanBar()
+  end)
+  quick:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOPRIGHT")
+    GameTooltip:SetText("Quick scan", 1, 0.82, 0)
+    GameTooltip:AddLine("Scan AH downloads the whole AH, which the game allows once every 15 minutes. "
+      .. "Between downloads (or always, with Item by item under Options) it searches each item; "
+      .. "with this on, only the 30 cheapest writs, "
+      .. "and each crate with its 2 cheapest materials.", 1, 1, 1, true)
+    GameTooltip:AddLine("Faster, but it can miss big price changes in everything else within those 15 minutes.",
+      1, 0.5, 0.25, true)
+    GameTooltip:Show()
+  end)
+  quick:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  -- The minutes to the next download count down while the bar shows.
+  scanBar:SetScript("OnUpdate", function(self, elapsed)
+    self.since = (self.since or 0) + elapsed
+    if self.since >= 5 then
+      self.since = 0
+      updateScanBar()
+    end
+  end)
+
   scanBar.bar = CreateFrame("StatusBar", nil, scanBar)
-  scanBar.bar:SetPoint("LEFT", scanBar.button, "RIGHT", 10, 0)
+  scanBar.bar:SetPoint("LEFT", quick.label, "RIGHT", 10, 0)
   scanBar.bar:SetPoint("RIGHT", scanBar.cost, "LEFT", -10, 0)
   scanBar.bar:SetHeight(16)
   scanBar.bar:SetStatusBarTexture(Skin.Bar())

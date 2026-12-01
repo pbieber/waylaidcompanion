@@ -1,11 +1,14 @@
 --[[
 The Options page: how the writs and crates pages show cost, and how characters are named.
 
-  - Craftsman's Writs: a cost per reputation is per 1, 10, 100 or 1000 rep; whether the
-    coin pouch's average silver comes off the cost.
-  - Waylaid Crates: a cost per Merchant's Favor is per 1, 10, 100 or 1000 favor; whether
-    the quest reward silver comes off the cost.
-  Per rep or favor, or in all: the Cost button at the foot of the writs and crates pages.
+  - AH scans: what Scan AH does, the full download of the AH (when the game allows it) or
+    item by item; and whether a scan item by item counts what is available after, and for
+    how many of the cheapest writs and crates.
+
+  - Craftsman's Writs: a cost per reputation is per 1, 10, 100 or 1000 rep.
+  - Waylaid Crates: a cost per Merchant's Favor is per 1, 10, 100 or 1000 favor.
+  Per rep or favor, absolute, or to buy: the Cost button at the foot of the writs and
+  crates pages.
   - Items: names coloured by writ or crate tier, or by the item's rarity as in game.
   - World map: the turn-in markers' size (a slider, 25 to 200%, with a marker drawn at
     that size beside it; on OpenMap's map times its Icon size), whether they show (the same setting as the minimap button's right-click), and
@@ -16,7 +19,8 @@ The Options page: how the writs and crates pages show cost, and how characters a
   - Tooltips: what is added to a writ's and a crate's tooltip (Tooltips.lua), each kind on
     or off, and each line.
   - Characters: "Show both names" (first name and surname) in the Owned columns.
-  - Window: the modern or the classic style (after a reload), and the columns' order.
+  - Window: the modern or the classic style (after a reload), the columns' order, and
+    What's new (ns.ShowWhatsNew).
 
 ns.BuildOptions makes the frame; UI.lua places it and calls its Refresh. The page is
 taller than the window, so it scrolls.
@@ -212,45 +216,34 @@ function ns.BuildOptions(parent, width)
   end
 
   local top = -4
+  heading("AH scans", top)
+  choice("Scan", top - 28, "scanMode", { { "download", "Full AH" }, { "search", "Item by item" } })
+  note("Full AH: Download the full AH, faster and gets all writs, crates and materials at once. "
+    .. "The game restricts this to once every 15 min. In between item by item is used.", top - 28 - ROW)
+  checkbox(top - 28 - 2 * ROW - 6, "scanCount", "Count what's available", function()
+    GameTooltip:SetText("Search available amount", 1, 0.82, 0)
+    GameTooltip:AddLine("After an item by item scan, scan items again to get the amount available for each. "
+      .. "Every item has to be scanned again so roughly doubles the scan time for all items. "
+      .. "The scan starts with the cheapest and you can set how many items are scanned below", 1, 1, 1, true)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("The full download counts everything anyway.", 0.8, 0.8, 0.8, true)
+  end)
+  choice("How many", top - 28 - 3 * ROW - 6, "scanCountMax",
+    { { 10, "10 cheapest" }, { 25, "25 cheapest" }, { 50, "50 cheapest" }, { 0, "All" } })
+
+  top = top - 28 - 3 * ROW - 6 - 40
   heading("Craftsman's Writs", top)
   choice("Scale", top - 28, "repScale", scales("rep"))
-  -- Below: whether a writ's cost is less its Coin Pouch's average silver.
-  checkbox(top - 28 - ROW, "writPouch", "Account for coin pouch silver", function()
-    GameTooltip:SetText("Coin pouch gold", 1, 0.82, 0)
-    GameTooltip:AddLine("Each writ turn-in gives a Coin Pouch. Account for its gold in the "
-      .. "cheapest per rep calculation, at the average for the writ's tier.", 1, 1, 1, true)
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddDoubleLine("Tier: range", "average", 1, 0.82, 0, 1, 0.82, 0)
-    local starred = false
-    for tier, p in ipairs(ns.WRIT_POUCH) do
-      local star = p.unconfirmed and " *" or ""
-      starred = starred or p.unconfirmed
-      -- ns.Coins: the amounts with the game's gold, silver and copper icons.
-      GameTooltip:AddDoubleLine(
-        ("%s: %s - %s%s"):format(ns.WRIT_TIERS[tier], ns.Coins(p[1]), ns.Coins(p[2]), star),
-        ns.Coins(p[3]), 1, 1, 1, 1, 1, 1)
-    end
-    if starred then
-      GameTooltip:AddLine(" ")
-      GameTooltip:AddLine("* Only a small sample size.", 0.6, 0.6, 0.6, true)
-    end
-  end)
-  note("Scale for the Cost per Reputation calculation. Switch at the bottom right of the Writs page.",
-    top - 28 - 2 * ROW)
+  note("Scale for the Cost per Reputation calculation. "
+    .. "Switch at the bottom right of the Writs page.", top - 28 - ROW)
 
-  top = top - 28 - 2 * ROW - 34
+  top = top - 28 - ROW - 46
   heading("Waylaid Crates", top)
   choice("Scale", top - 28, "favorScale", scales("favor"))
-  -- Below: whether a crate's cost is less its quest reward silver.
-  checkbox(top - 28 - ROW, "crateRefund", "Account for quest reward silver", function()
-    GameTooltip:SetText("Quest reward silver", 1, 0.82, 0)
-    GameTooltip:AddLine("Each crate turn-in also gives half its reputation as silver in quest "
-      .. "rewards. Account for this silver in the cheapest per favor calculation.", 1, 1, 1, true)
-  end)
-  note("Scale for the Cost per Merchant's Favor calculation. Switch at the bottom right of the "
-    .. "Waylaid Crates page.", top - 28 - 2 * ROW)
+  note("Scale for the Cost per Merchant's Favor calculation. "
+    .. "Switch at the bottom right of the Waylaid Crates page.", top - 28 - ROW)
 
-  top = top - 28 - 2 * ROW - 34
+  top = top - 28 - ROW - 46
   heading("Items", top)
   choice("Name color", top - 28, "itemColor", { { "tier", "Tier" }, { "rarity", "Rarity (in game)" } })
   note("Tier: colors items in the list by the color of the writ's or crate's tier. Rarity: the "
@@ -280,26 +273,25 @@ function ns.BuildOptions(parent, width)
   top = top - 28 - 2 * ROW - 34
   heading("Turn-ins", top)
   choice("List", top - 28, "turninRows", { { "writ", "Writs" }, { "npc", "NPCs" } })
-  note("Writs: each zone lists its writs, with the NPC that takes each. NPCs: each zone lists "
-    .. "the NPCs that take writs, their writs on hover.", top - 28 - ROW)
+  note("Writs: lists the writs in each zone. NPCs: lists the NPCs in each zone and "
+    .. "shows their writs on hover.", top - 28 - ROW)
 
   top = top - 28 - ROW - 46
   heading("Wishlist", top)
   choice("Add with", top - 28, "wishClick", { { "right", "Right-click" }, { "shift", "Shift-right-click" } })
-  checkbox(top - 28 - ROW, "wishGlow", "Glow in bags, bank and mail", function()
+  note("How a writ, crate, material, NPC or zone is added to the wishlist or taken off", top - 28 - ROW)
+  checkbox(top - 28 - 2 * ROW, "wishGlow", "Item glow", function()
     GameTooltip:SetText("Wishlist glow", 1, 0.82, 0)
     GameTooltip:AddLine("While another character is the wishlist's target, the writs, crates and "
-      .. "materials it still lacks glow green in your bags, bank and mailbox, to mail over.", 1, 1, 1, true)
+      .. "materials it is missing glow green in your bags, bank and mailbox.", 1, 1, 1, true)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Hold Alt: in your bags the writs handed in in the zone you are in glow, "
-      .. "and at a mailbox everything on the wishlist, ticked or not.", 1, 1, 1, true)
+    GameTooltip:AddLine("Hold Alt: highlights the writs for the zone you are in "
+      .. "and at a mailbox everything on the wishlist.", 1, 1, 1, true)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("The game's own bag, bank and mail windows only.", 0.8, 0.8, 0.8, true)
   end)
-  note("How a writ, crate, material, NPC or zone is added to the wishlist, and taken off it "
-    .. "on the Wishlist page.", top - 28 - 2 * ROW)
 
-  top = top - 28 - 2 * ROW - 34
+  top = top - 28 - 2 * ROW - 40
   heading("Tooltips", top)
   -- Each kind: a box for all of it, then a box per line, greyed while the kind is off.
   local LINE_IN, LINE_GAP = 22, 250
@@ -367,9 +359,15 @@ function ns.BuildOptions(parent, width)
     ns.db.columns = {}
     ns.Changed()
   end)
-  note("On any list, drag a column's heading onto another to move the column there. "
-    .. "Each page remembers its own order.", top - 28 - 2 * ROW)
-  f:SetHeight(-(top - 28 - 2 * ROW) + 30)
+  note("On any list, drag a column's heading onto another to move the column there.", top - 28 - 2 * ROW)
+
+  local newsLabel = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  newsLabel:SetPoint("TOPLEFT", 10, top - 28 - 3 * ROW - 4)
+  newsLabel:SetText("Changes")
+  local news = ns.Skin.Button(f, "What's new", BUTTON_W, 22)
+  news:SetPoint("TOPLEFT", 10 + LABEL_W, top - 28 - 3 * ROW)
+  news:SetScript("OnClick", function() if ns.ShowWhatsNew then ns.ShowWhatsNew() end end)
+  f:SetHeight(-(top - 28 - 3 * ROW) + 40)
 
   function panel:Refresh()
     for _, c in ipairs(controls) do c.Refresh() end

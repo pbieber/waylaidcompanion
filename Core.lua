@@ -376,6 +376,31 @@ function ns.ScanTimes()
   return db.scanTimes[scope]
 end
 
+--- How many of an item the auction house had listed when last looked at, for the auction
+--- house the player uses: { total (listed at any price), low (listed at or near its
+--- lowest price), time }; nil before.
+function ns.Listed(id)
+  local db = ns.db
+  local scope = db and db.listed and (ns.Side() or "?")
+  return scope and db.listed[scope] and db.listed[scope][id] or nil
+end
+
+--- Note how many of an item are listed: `total` at any price, `low` at or near the
+--- lowest; either nil to keep what was noted before.
+function ns.RecordListed(id, total, low)
+  local db = ns.db
+  if not (db and db.listed and id) then return end
+  local scope = ns.Side() or "?"
+  db.listed[scope] = db.listed[scope] or {}
+  local seen = db.listed[scope][id] or {}
+  if type(total) == "number" then seen.total = total end
+  if type(low) == "number" then seen.low = low end
+  -- A count near the lowest price kept from before can't be more than are listed now.
+  if seen.low and seen.total and seen.low > seen.total then seen.low = seen.total end
+  seen.time = time and time() or os.time()
+  db.listed[scope][id] = seen
+end
+
 --- Whether there is anywhere to get prices: Auctionator, TradeSkillMaster, or a scan of
 --- our own.
 function ns.HasPrices()
@@ -414,8 +439,11 @@ function newestPrice(id)
     end
   end
 
-  if ownPrice and (not aucPrice or aucDays == nil or ownDays <= aucDays) then
-    return ownPrice, ownDays
+  if own and (not aucPrice or aucDays == nil or ownDays <= aucDays) then
+    if ownPrice then return ownPrice, ownDays end
+    -- Our own look, as new as Auctionator's or newer, found none listed: no price, not
+    -- Auctionator's older one (its full scan may have read the download we did).
+    if noneListed then return nil, nil, true end
   end
   if aucPrice then return aucPrice, aucDays end
   return nil, nil, noneListed
@@ -464,7 +492,7 @@ end
 --- What a writ costs to do from nothing: { writ, each, material (each x count), total
 --- (of the parts with a price), partial (a part has none), age (days since the oldest
 --- of its prices was seen, nil when unknown), old (that is OLD_PRICE_DAYS or more),
---- pouch (the Coin Pouch's average silver; 0 with that option off), net (total less the
+--- pouch (the Coin Pouch's average silver), net (total less the
 --- pouch, below 0 when the pouch pays more; nil when no part has a price),
 --- perRep (net for each point of reputation; nil when no part has a price) }.
 function ns.WritCost(writ)
@@ -476,7 +504,7 @@ function ns.WritCost(writ)
     if days and (not age or days > age) then age = days end
   end
   local total = (paper or 0) + (material or 0)
-  local pouch = (not ns.db or ns.db.writPouch ~= false) and ns.WRIT_POUCH[writ.tier][3] or 0
+  local pouch = ns.WRIT_POUCH[writ.tier][3]
   local net = (paper or material) and total - pouch or nil
   return {
     writ = paper, each = each, material = material,
@@ -491,7 +519,7 @@ end
 --- cheapest of them that has a price.
 ---
 --- { crate (the empty crate's price), favor (the Merchant's Favor it pays), refund (the
----   quest reward silver; 0 with that option off),
+---   quest reward silver),
 ---   bundles = { [bundle] = part }, cheapest (the cheapest bundle,
 ---   nil when none has a price), and the cheapest's part fields }
 ---
@@ -503,7 +531,7 @@ end
 function ns.CrateCost(crate)
   local box, boxAge = ns.PriceInfo(crate.item)
   local favor = ns.CrateFavor(crate)
-  local refund = (not ns.db or ns.db.crateRefund ~= false) and ns.CrateRefund(crate) or 0
+  local refund = ns.CrateRefund(crate) or 0
   local cost = { crate = box, favor = favor, refund = refund, bundles = {} }
   for _, b in ipairs(crate.bundles) do
     local each, eachAge = ns.PriceInfo(b.item)
@@ -834,8 +862,7 @@ end
 --- only those not handed in today. A day takes the perDay cheapest, and the last day
 --- only as many of those as the goal still needs. Writs with a whole price go first,
 --- then those with a price for one part, then those with none. A writ's cost is what
---- ns.WritCost nets: the writ and its material, less the coin pouch while that option
---- is on.
+--- ns.WritCost nets: the writ and its material, less the coin pouch.
 ---
 --- { cost (copper), days, writs (handed in), rep, daily (the rep a full day brings),
 ---   partial (a writ used has no price, or a price for one part only), old (a price
@@ -912,19 +939,24 @@ end
 
 -- ownerNames: 2 shows characters by first name and surname ("Show both names"), 1 by first name.
 -- writCost and crateCost: "per" shows a cost per repScale reputation or per favorScale
--- Merchant's Favor, "total" what a writ or crate costs in all. crateRefund: a crate's cost
--- is less its quest reward silver. writPouch: a writ's cost is less its Coin Pouch's
--- average silver (ns.WRIT_POUCH). itemColor: "tier" colours
+-- Merchant's Favor, "total" what a writ or crate costs in all (both less the Coin Pouch's
+-- average silver, ns.WRIT_POUCH, or the crate's quest reward silver), "buy" what buying
+-- it costs now. itemColor: "tier" colours
 -- writ and crate names by tier, "rarity" in the game's colour for the item. theme: "modern"
 -- draws the windows flat and dark, "classic" with the game's own frames (Theme.lua).
 -- pins: the world map's turn-in markers are shown (also the minimap button's right-click);
 -- pinSize their size, 1 the normal; pinZoom: they grow as the map zooms in (Map.lua).
 -- ttWrit, ttCrate and ttWrit*/ttCrate* (Tooltips.lua): the tooltip lines, on unless false.
+-- showProfession, showOwned: the writs and crates pages show their Profession and Owned
+-- columns until the column menu says otherwise (off: hidden).
+-- scanMode (Options, AH scans): "download" scans by the full download of the AH when the
+-- game allows it, "search" item by item. scanCount: a search scan counts what is listed
+-- at the scanned price after, for the scanCountMax cheapest writs and crates (0 all).
 local DEFAULTS = { page = "overview", writSort = "level", crateSort = "level", turninSort = "name", pins = true, ownerNames = 1,
   pinSize = 1, pinZoom = true,
-  writCost = "per", crateCost = "per", repScale = 100, favorScale = 1, crateRefund = true, writPouch = true,
-  itemColor = "tier", wishClick = "right", turninRows = "writ",
-  theme = "modern", mailWhat = "writs" }
+  writCost = "per", crateCost = "per", repScale = 100, favorScale = 1,
+  itemColor = "tier", wishClick = "right", turninRows = "writ", showProfession = false, showOwned = false,
+  theme = "modern", mailWhat = "writs", scanMode = "download", scanCount = false, scanCountMax = 25 }
 
 -- The newer clients' interaction window events, by window type (Enum.PlayerInteractionType):
 -- WoW Forever doesn't always send MAIL_CLOSED or BANKFRAME_CLOSED (Questie reads these for
@@ -1015,10 +1047,22 @@ events:SetScript("OnEvent", function(_, event, arg1)
     db.bank = db.bank or {}
     db.prices = db.prices or {}
     db.scanTimes = db.scanTimes or {}
+    db.listed = db.listed or {}
+    -- When each character last asked for, or saw, the auction house's full download.
+    db.downloadAt = db.downloadAt or {}
+    -- What each character ignores in the favor needed (Rewards page): recipes and the
+    -- Pack Kodo by item, the certifications as one: { ["Name Surname"] = { [item id or
+    -- "certifications"] = true } }.
+    db.favorSkip = db.favorSkip or {}
     -- Folded groups on the list pages, by "page:sort:group".
     db.collapsed = db.collapsed or {}
     -- The order a page's columns were dragged into, by page: { [page] = { 3, 1, 2, ... } }.
     db.columns = db.columns or {}
+    -- The columns each page's column menu hid or showed, by page: { [page] = { [column] =
+    -- true (hidden) or false (shown) } }; a column not in it as the page has it.
+    db.hiddenColumns = db.hiddenColumns or {}
+    -- The column each page is sorted by (a click on its heading): { [page] = { col, desc } }.
+    db.columnSort = db.columnSort or {}
     -- What each character spent at the auction house on writs, crates and their
     -- materials, by day (Spent.lua): { ["Name Surname"] = { ["2026-11-16"] = { [item] = { count, copper } } } }.
     db.spent = db.spent or {}

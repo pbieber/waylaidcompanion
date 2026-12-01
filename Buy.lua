@@ -17,6 +17,11 @@ Clicking a zone does the same for every recipient in it.
 
 Each step shows the item and "Paying <price> for:" above it.
 
+Buying every one listed at the cheapest price moves the item's price up to the next
+listing's, and the pages show that at once: chat then says the price moved because of the
+purchase. When the window is done, chat says what was paid in all and on average: for a
+writ or crate, what one cost with its material.
+
 The game only lets an addon buy from a click, and one click buys one thing, so:
 
   - an item sold in bulk (a commodity): Buy asks the auction house for the exact price
@@ -202,12 +207,47 @@ local function release()
   if buy then buy.holding = false end
 end
 
+--- What a purchase paid, in a line for chat: in all, and on average. For a writ or crate
+--- with its material, what one cost with its share of the material (the material's
+--- average price times how many one takes); otherwise each item's average. nil when
+--- nothing was paid here.
+local function summary(b)
+  if (b.paid or 0) <= 0 then return nil end
+  local text = ("Paid %s in all."):format(coins(b.paid))
+  local lead, mat = b.leadStep, b.matStep
+  if lead and (lead.got or 0) > 0 and (lead.paid or 0) > 0 then
+    local each = lead.paid / lead.got
+    local word = b.noun or "item"
+    if mat and (mat.got or 0) > 0 and (mat.paid or 0) > 0 then
+      local matEach = mat.paid / mat.got
+      text = text .. (" Average %s with its material: %s (%s %s, %d x %s %s)."):format(word,
+        coins(each + matEach * b.count), word, coins(each), b.count, coins(matEach), mat.name)
+    else
+      text = text .. (" Average %s: %s; its material from your bags."):format(word, coins(each))
+    end
+  else
+    local parts = {}
+    for _, st in ipairs(b.steps) do
+      if (st.got or 0) > 0 and (st.paid or 0) > 0 then
+        parts[#parts + 1] = ("%d x %s at %s"):format(st.got, st.name, coins(st.paid / st.got))
+      end
+    end
+    if #parts > 0 and #parts <= 4 then text = text .. " " .. table.concat(parts, ", ") .. " each on average." end
+  end
+  for _, st in ipairs(b.steps) do
+    if st.handedOff then return text .. " Not counting what you bought in the AH window." end
+  end
+  return text
+end
+
 local function finish(message)
   release()
   local done = buy
   buy = nil
   if dialog then dialog:Hide() end
   if message and done then print(ns.TITLE .. ": " .. message) end
+  local paid = done and summary(done)
+  if paid then print(ns.TITLE .. ": " .. paid) end
   ns.Changed()
 end
 
@@ -460,7 +500,11 @@ local function record(s, key)
     if not low or l.each < low then low = l.each end
   end
   s.searchedAt = GetTime()
+  -- The price the step began at, before anything was bought here.
+  if s.startLow == nil then s.startLow = low or 0 end
   if ns.RecordPrice then ns.RecordPrice(s.id, low or 0, key) end
+  -- How many are listed, and how many near the lowest price (the Available column).
+  if ns.RecordListed then ns.RecordListed(s.id, s.listed or 0, low and nearCount(s.list, low) or 0) end
 end
 
 --- Offer the current step from its listings.
@@ -658,18 +702,38 @@ end
 --- After the last purchase of a step: the listings the search found, less the `quantity`
 --- just bought from the cheapest up. When that took every one at the lowest price, the
 --- next price up (0: none left) is the item's price now, so the pages show it without
---- another search.
+--- another search. Gives the price now; nil when the listings are unknown.
 local function reprice(s, quantity)
-  if not s.list or not ns.RecordPrice then return end
-  local oldLow, newLow, left = nil, nil, quantity
+  if not s.list or not ns.RecordPrice then return nil end
+  local oldLow, newLow, left, rest = nil, nil, quantity, {}
   for _, l in ipairs(s.list) do  -- cheapest first
     if not oldLow or l.each < oldLow then oldLow = l.each end
     local take = math.min(left, l.quantity)
     left = left - take
-    if l.quantity > take and (not newLow or l.each < newLow) then newLow = l.each end
+    if l.quantity > take then
+      rest[#rest + 1] = { each = l.each, quantity = l.quantity - take }
+      if not newLow or l.each < newLow then newLow = l.each end
+    end
   end
-  if oldLow and newLow == oldLow then return end  -- more still listed at that price
+  if ns.RecordListed then
+    local total = 0
+    for _, l in ipairs(rest) do total = total + l.quantity end
+    ns.RecordListed(s.id, total, newLow and nearCount(rest, newLow) or 0)
+  end
+  if oldLow and newLow == oldLow then return oldLow end  -- more still listed at that price
   ns.RecordPrice(s.id, newLow or 0, s.key)
+  return newLow or 0
+end
+
+--- After a step's purchases: when they took every listing at the price the step began at,
+--- say so, so the higher price the pages now show isn't taken for what was paid.
+local function priceNote(s, now)
+  local was = s.startLow
+  if not (now and was and was > 0 and (s.got or 0) > 0) then return end
+  if now ~= 0 and math.floor(now) <= math.floor(was) then return end
+  local where = now == 0 and "none left listed" or ("now %s"):format(coins(now))
+  print(("%s: %s %s, was %s: you bought every one listed at %s."):format(
+    ns.TITLE, s.name, where, coins(was), coins(was)))
 end
 
 --- A purchase went through: count it; for auctions bought one at a time, search again
@@ -678,9 +742,13 @@ local function bought(quantity)
   local s = step()
   buy.bought = buy.bought + quantity
   s.got = (s.got or 0) + quantity
+  -- What it cost: the auction's buyout, or the commodity's confirmed total.
+  local paid = (s.kind == "item" and s.auction and s.auction.each * quantity)
+    or (s.kind == "commodity" and s.total) or 0
+  s.paid, buy.paid = (s.paid or 0) + paid, (buy.paid or 0) + paid
   print(("%s: bought %d x %s."):format(ns.TITLE, quantity, s.name))
   if s.kind == "item" and s.target and s.got < s.target then return search() end
-  reprice(s, quantity)
+  priceNote(s, reprice(s, quantity))
   nextStep()
 end
 
@@ -725,6 +793,11 @@ function matDone(list)
   buy.matList, buy.matAt = list, GetTime()
   if list and ns.RecordPrice then
     ns.RecordPrice(buy.matStep.id, list[1] and list[1].each or 0, buy.matKey)
+  end
+  if list and ns.RecordListed then
+    local total = 0
+    for _, l in ipairs(list) do total = total + l.quantity end
+    ns.RecordListed(buy.matStep.id, total, list[1] and nearCount(list, list[1].each) or 0)
   end
   search(false)
 end

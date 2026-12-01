@@ -280,7 +280,7 @@ function ns.BuildOverview(parent, width)
         cost, days)
       self.cost:Row(4, RECEIPT_LABEL, receiptCells(rep.toNext))
       local note = ("%s rep, at AH prices"):format(number(rep.toNext))
-      if ns.db.writPouch ~= false then note = note .. ", less coin pouch silver" end
+      note = note .. ", less coin pouch silver"
       note = note .. ". Counting today's open writs. Cheapest per rep first."
       if cheap.partial or every.partial then note = note .. " + ?  a writ has no price." end
       self.costNote:SetText(note)

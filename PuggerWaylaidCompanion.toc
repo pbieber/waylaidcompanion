@@ -29,3 +29,4 @@ UI.lua
 Map.lua
 Tooltips.lua
 Minimap.lua
+WhatsNew.lua
