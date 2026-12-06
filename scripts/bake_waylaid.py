@@ -49,9 +49,12 @@ SHARES = ROOT / 'shares'
 SHARE_STRING = re.compile(r'PWC1:[0-9a-fA-F]{8}:[A-Za-z0-9+/=\s]+\.')
 
 # Writ finishers QuestieDB does not have, from Wowhead's WoW Forever quest pages
-# ("End:" in Quick Facts), read 2026-11-24: [writ quest] = ('Npc' or 'Object', id).
+# ("End:" in Quick Facts), read 2026-11-24 and 2026-12-06: [writ quest] = ('Npc' or 'Object', id).
 WOWHEAD_FINISHERS = {
     94325: ('Npc', 11705),      # Radiant Circlet: Rayan Dawnrisen
+    94332: ('Npc', 262033),     # Arcanite Skeleton Key: Suspicious Adventurer
+    94343: ('Npc', 257425),     # Wicked Leather Pants: Ziv'al
+    94345: ('Object', 619030),  # Volcanic Breastplate: Scorched Dwarf
     94338: ('Npc', 11038),      # Goblin Jumper Cables XL: Caretaker Alen
     94339: ('Npc', 249235),     # Field Repair Bot 74A: Kaylaena Springwhisper
     94352: ('Npc', 11707),      # Wizardweave Turban: Joy Ar'nareth
