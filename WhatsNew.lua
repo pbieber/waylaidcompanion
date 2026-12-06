@@ -11,11 +11,9 @@ local _, ns = ...
 ns.WHATS_NEW = {
   version = "0.14.0",
   items = {
-    { "Leave writs out", "Click the X at the end of a row on the Turn-ins page to leave a writ, or all of an "
-      .. "NPC's writs, out of the zone's cost, out of buying the zone and out of the wishlist. "
-      .. "Left out rows turn red, click the X again to count them back in" },
-    { "Full AH scan", "The download sometimes misses items that are listed. Those are now searched right "
-      .. "after it instead of showing no price" },
+    { "Leave writs out", "On the Turn-ins page click the X at the end of a row to disable that writ. "
+      .. "It is then disregarded for the cost calculations and is not bought when buying the zone. "
+      .. "Disabled rows turn red, click the X again to enable them" },
     { "Turn-ins", "7 more writs have a known turn-in, 146 of 150 now" },
   },
 }
