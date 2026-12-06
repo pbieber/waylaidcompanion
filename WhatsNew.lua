@@ -9,22 +9,14 @@ Each release replaces ns.WHATS_NEW with its own version and changes.
 local _, ns = ...
 
 ns.WHATS_NEW = {
-  version = "0.13.0",
+  version = "0.14.0",
   items = {
-    { "AH Scanning", "I've tried a lot to speed up the AH scanning and added a few options. "
-      .. "You can now do a full download of the AH once per 15 min which gets all data. "
-      .. "Added an option to include scanning for the amount available in the normal scan"
-    },
-    { "Quick scan", "Only searches the cheapest 30 of each writ or crate and material. "
-      .. "Might miss big price jumps but a lot faster for quick rechecks" },
-    { "Columns", "The arrow at the right of the headings lets you pick and chose which columns to show" },
-    { "Sort by any column", "Click any heading to sort by it" },
-    { "Available", "Added as a new column: how many writs or crates are available at the scanned price"},
-    { "Groups", "The buttons at the top now define how the items are grouped and sorting is done via the columns" },
-    { "Cost to buy", "Added a third price display method into the rotation showing how much it costs to buy" },
-    { "Rewards", "Now shows how many favors you still need to complete your professions recipes. "
-      .. "Rightclick a recipe or item to exclude it from the calculation" },
-    { "Buying", "Now shows a confirmation message in chat for the price paid" },
+    { "Leave writs out", "Click the X at the end of a row on the Turn-ins page to leave a writ, or all of an "
+      .. "NPC's writs, out of the zone's cost, out of buying the zone and out of the wishlist. "
+      .. "Left out rows turn red, click the X again to count them back in" },
+    { "Full AH scan", "The download sometimes misses items that are listed. Those are now searched right "
+      .. "after it instead of showing no price" },
+    { "Turn-ins", "7 more writs have a known turn-in, 146 of 150 now" },
   },
 }
 
