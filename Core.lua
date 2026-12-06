@@ -1054,6 +1054,9 @@ events:SetScript("OnEvent", function(_, event, arg1)
     -- Pack Kodo by item, the certifications as one: { ["Name Surname"] = { [item id or
     -- "certifications"] = true } }.
     db.favorSkip = db.favorSkip or {}
+    -- The writs each character left out on the Turn-ins page (the X at a row's end):
+    -- { ["Name Surname"] = { [quest] = true } }.
+    db.turninSkip = db.turninSkip or {}
     -- Folded groups on the list pages, by "page:sort:group".
     db.collapsed = db.collapsed or {}
     -- The order a page's columns were dragged into, by page: { [page] = { 3, 1, 2, ... } }.

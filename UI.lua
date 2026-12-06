@@ -819,6 +819,7 @@ local function makeList(parent)
           row.right:SetTextColor(Skin.color.dim[1], Skin.color.dim[2], Skin.color.dim[3])
         end
         row.right:SetText(entry.right or "")
+        if row.cross then row.cross:Hide() end
         setPortrait(row, entry.portrait)
         -- A header that sums up its rows' costs waits on the scan as they do.
         if entry.scan then
@@ -830,10 +831,45 @@ local function makeList(parent)
         -- Every other row lighter, unless the page has its rows `flat` (the turn-ins
         -- page, whose zone headers have that light band).
         local striped = not entry.flat and i % 2 == 0
-        row.stripe:SetColorTexture(1, 1, 1, striped and (classic and 0.04 or 0.03) or 0)
+        if entry.tint then
+          -- A row the page marks with `tint` ({ r, g, b, a }), such as a writ left out.
+          row.stripe:SetColorTexture(unpack(entry.tint))
+        else
+          row.stripe:SetColorTexture(1, 1, 1, striped and (classic and 0.04 or 0.03) or 0)
+        end
         row.bar:Hide()
         row.right:SetText("")
         setPortrait(row, nil)
+        -- A row with `cross` (a function) has an X at its right end: a click on it calls
+        -- that, and `crossTip` says what it does.
+        if entry.cross then
+          if not row.cross then
+            row.cross = Skin.Cross(row, 18, 10)
+            row.cross:SetPoint("RIGHT", -4, 0)
+            row.cross:SetScript("OnClick", function(self)
+              local e = self:GetParent().entry
+              if e and e.cross then e.cross() end
+            end)
+            row.cross:SetScript("OnEnter", function(self)
+              local e = self:GetParent().entry
+              self:SetAlpha(1)
+              if not (e and e.crossTip) then return end
+              GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+              GameTooltip:AddLine(e.crossTip, 1, 1, 1, true)
+              GameTooltip:Show()
+            end)
+            row.cross:SetScript("OnLeave", function(self)
+              self:SetAlpha(0.6)
+              GameTooltip:Hide()
+            end)
+          end
+          row.cross:SetAlpha(0.6)
+          row.cross:Show()
+        elseif row.cross then
+          row.cross:Hide()
+        end
+        -- The cells stop short of the X.
+        local limit = entry.cross and (width - 24) or width
         if entry.icon then
           row.icon:SetTexture(entry.icon)
           row.icon:ClearAllPoints()
@@ -860,7 +896,7 @@ local function makeList(parent)
             local left = lefts[c] + (c == 1 and indent + ROW + 4 + fold or 0)
             cell:ClearAllPoints()
             cell:SetPoint("LEFT", left, 0)
-            cell:SetWidth(lefts[c] + widths[c] - left - 6)
+            cell:SetWidth(math.max(1, math.min(lefts[c] + widths[c], limit) - left - 6))
             cell:SetFontObject("GameFontHighlightSmall")
             cell:SetJustifyH(justify[c] or "LEFT")
             cell:SetText(value)
@@ -1099,7 +1135,9 @@ end
 --- the fewer of the writs or crates listed at or near their lowest price, and the sets
 --- the material listed at or near its lowest price fills. "" until a scan (or a
 --- purchase's search) has counted both.
-local costSort
+local costSort, turninSkipped
+-- A Turn-ins row left out (the X at its end): a faded dark red across it.
+local LEFT_OUT = { 0.6, 0.08, 0.08, 0.4 }
 local function availableCount(lead, material, count)
   local leads, mats = ns.Listed(lead), ns.Listed(material)
   if not (leads and leads.low and mats and mats.low) then return nil end
@@ -1852,10 +1890,23 @@ pages.turnins = {
     -- their zone.
     local byCost, byRep = ns.db.turninSort == "cost", ns.db.turninSort == "rep"
     local byWrit = ns.db.turninRows == "writ"
+    -- The writs this character left out (the X at a row's end): not in a cost, a zone's
+    -- or an NPC's purchase, or its wishlist entry.
+    local skipped = turninSkipped()
+    local function active(writs)
+      local out = {}
+      for _, writ in ipairs(writs) do
+        if not skipped[writ.quest] then out[#out + 1] = writ end
+      end
+      return out
+    end
+    --- The same NPC with only the writs not left out, for buying.
+    local function activeStop(stop) return { npc = stop.npc, writs = stop.active } end
     local zones, byKey = {}, {}
     for _, stop in ipairs(ns.Stops()) do
       stop.continent = ns.Continent(stop.npc.map)
-      stop.cost = writsCost(stop.writs)
+      stop.active = active(stop.writs)
+      stop.cost = writsCost(stop.active)
       local key = stop.continent .. ":" .. stop.npc.zone
       local zone = byKey[key]
       if not zone then
@@ -1867,7 +1918,14 @@ pages.turnins = {
       zone.open = zone.open + stop.open
       for _, writ in ipairs(stop.writs) do zone.writs[#zone.writs + 1] = writ end
     end
-    for _, zone in ipairs(zones) do zone.cost = writsCost(zone.writs) end
+    for _, zone in ipairs(zones) do
+      zone.active = active(zone.writs)
+      zone.cost = writsCost(zone.active)
+      zone.activeStops = {}
+      for _, stop in ipairs(zone.stops) do
+        if #stop.active > 0 then zone.activeStops[#zone.activeStops + 1] = activeStop(stop) end
+      end
+    end
     --- By cost: whole prices first, then those missing a part, no price, all handed in.
     local function cheaper(x, y)
       local rx, ry = x.done and 4 or costRank(x), y.done and 4 or costRank(y)
@@ -1931,28 +1989,33 @@ pages.turnins = {
         -- A quiet header that doesn't fold; at the auction house it buys for all the
         -- zone's recipients (Buy.lua).
         local cost = zone.cost
+        local left = #zone.writs - #zone.active
+        local allLeft = #zone.active == 0
         entries[#entries + 1] = {
           header = zone.name,
           minor = true,
           indent = 16,
-          sub = ("%d NPC%s, %d of %d open, +%d rep"):format(#zone.stops, #zone.stops == 1 and "" or "s",
-            zone.open, #zone.writs, cost.rep),
-          right = cost.done and ns.Color(GREY, "Done") or costText(cost),
+          sub = ("%d NPC%s, %d of %d open, +%d rep%s"):format(#zone.stops, #zone.stops == 1 and "" or "s",
+            zone.open, #zone.writs, cost.rep, left > 0 and (", %d left out"):format(left) or ""),
+          right = allLeft and ns.Color(GREY, "Left out") or cost.done and ns.Color(GREY, "Done") or costText(cost),
           key = "zone:" .. zone.continent .. ":" .. zone.name,
           scan = writItems(zone.writs),
           value = not cost.done and writValue(cost) or nil,
           tip = function()
-            if ns.AuctionHouseOpen() and ns.CanBuy() and zone.open > 0 then
-              return zone.name .. "\n|cff40d040Click: buy the writs open today here and their material.|r"
+            if ns.AuctionHouseOpen() and ns.CanBuy() and cost.open > 0 then
+              return zone.name .. "\n|cff40d040Click: buy the writs open today here and their material"
+                .. (left > 0 and ", but those left out" or "") .. ".|r"
             end
             return zone.name
           end,
           -- How the zone's cost is made up, worked out at the hover.
-          lines = function() return writsCostLines(writsCost(zone.writs)) end,
+          lines = function() return writsCostLines(writsCost(zone.active)) end,
           click = function()
-            if ns.AuctionHouseOpen() and ns.CanBuy() and zone.open > 0 then ns.BuyForStops(zone.stops, zone.name) end
+            if ns.AuctionHouseOpen() and ns.CanBuy() and cost.open > 0 then
+              ns.BuyForStops(zone.activeStops, zone.name)
+            end
           end,
-          rightClick = function() ns.WishWrits(zone.writs, zone.name) end,
+          rightClick = function() if #zone.active > 0 then ns.WishWrits(zone.active, zone.name) end end,
           rightClickTip = "Right-click: add the zone's writs and their material to the wishlist.",
         }
         if byWrit then
@@ -1981,17 +2044,26 @@ pages.turnins = {
             -- The writs page's row (its tooltip, click and right-click), in this page's columns.
             local e = writEntry(writ, "level", ns.WritCost(writ))
             local state = ns.WritState(writ)
+            local out = skipped[writ.quest] == true
             e.indent, e.flat = 16, true
             e.cells = {
               e.cells[1],
               npc.name,
               state == "open" and "Open" or STATE_TEXT[state],
-              row.cost.done and "" or costText(row.cost),
+              out and ns.Color(GREY, "Left out") or row.cost.done and "" or costText(row.cost),
             }
             e.sorts = {
               e.sorts[1], npc.name:lower(), STATE_ORDER[state],
-              not row.cost.done and costSort(writValue(row.cost), row.cost.partial) or nil,
+              not out and not row.cost.done and costSort(writValue(row.cost), row.cost.partial) or nil,
             }
+            e.dim = out
+            e.tint = out and LEFT_OUT or nil
+            e.cross = function()
+              skipped[writ.quest] = (not out) or nil
+              refresh()
+            end
+            e.crossTip = out and "Count this writ again in the zone's cost, its buying and its wishlist."
+              or "Leave this writ out of the zone's cost, of buying the zone, and of adding the zone to the wishlist."
             entries[#entries + 1] = e
           end
         else
@@ -2017,6 +2089,7 @@ pages.turnins = {
               status = ("%d of %d open"):format(stop.open, #stop.writs)
             end
             local stopCost = stop.cost
+            local out = #stop.active == 0
             local tip = npc.name .. "\n" .. table.concat(names, "\n")
             entries[#entries + 1] = {
               icon = "Interface/Icons/INV_Misc_Note_01",
@@ -2032,14 +2105,28 @@ pages.turnins = {
                 return tip .. "\nClick: map."
               end,
               cells = { npc.name, ("%.1f, %.1f"):format(npc.x, npc.y), status,
-                stopCost.done and "" or costText(stopCost) },
+                out and ns.Color(GREY, "Left out") or stopCost.done and "" or costText(stopCost) },
               sorts = { npc.name:lower(), npc.x * 1000 + npc.y, stop.open > 0 and -stop.held or 1,
-                not stopCost.done and costSort(writValue(stopCost), stopCost.partial) or nil },
-              -- At the auction house: buy this recipient's writs and material (Buy.lua).
+                not out and not stopCost.done and costSort(writValue(stopCost), stopCost.partial) or nil },
+              dim = out,
+              tint = out and LEFT_OUT or nil,
+              -- At the auction house: buy this recipient's writs and material (Buy.lua), but
+              -- those left out.
               click = function()
-                if ns.AuctionHouseOpen() and ns.CanBuy() then ns.BuyForStop(stop) else ns.OpenMap(npc.map) end
+                if ns.AuctionHouseOpen() and ns.CanBuy() then
+                  if not out then ns.BuyForStop(activeStop(stop)) end
+                else
+                  ns.OpenMap(npc.map)
+                end
               end,
-              rightClick = function() ns.WishWrits(stop.writs, npc.name) end,
+              rightClick = function() if not out then ns.WishWrits(stop.active, npc.name) end end,
+              -- The X: leave all of this NPC's writs out, or count them all again.
+              cross = function()
+                for _, writ in ipairs(stop.writs) do skipped[writ.quest] = (not out) or nil end
+                refresh()
+              end,
+              crossTip = out and "Count this NPC's writs again in the zone's cost, its buying and its wishlist."
+                or "Leave this NPC's writs out of the zone's cost, of buying the zone, and of adding the zone to the wishlist.",
               rightClickTip = "Right-click: add these writs and their material to the wishlist.",
             }
           end
@@ -2233,6 +2320,14 @@ local FAVOR_ICON = 135725
 --- Whether the character has an item, in its bags or bank.
 local function holds(id)
   return GetItemCount and (GetItemCount(id, true) or 0) > 0
+end
+
+--- The writs this character left out on the Turn-ins page (the X at a row's end):
+--- { [quest] = true }.
+function turninSkipped()
+  local key = ns.Character()
+  ns.db.turninSkip[key] = ns.db.turninSkip[key] or {}
+  return ns.db.turninSkip[key]
 end
 
 --- What this character ignores in the favor needed (a right-click on its row): recipes
