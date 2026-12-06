@@ -25,9 +25,9 @@ once every 15 minutes. When it allows that, a scan asks for the download instead
 searching: one answer prices every writ, crate and material, both lists at once, and
 counts how many of each are listed at or near the lowest price (ns.RecordListed; the
 Available column). Whoever asks for it, the scan, Auctionator's or TSM's full scan, the
-download is read when it comes. Should it carry no materials (the auction house may leave
-stackable goods out), the scan searches what it didn't price. Should no download come,
-the scan searches as below.
+download is read when it comes. It can leave out a few items that are listed, so the scan
+searches what it didn't price, and counts those it finds. Should no download come, the
+scan searches as below.
 
 Between downloads a scan searches item by item, and so does every scan with "Item by
 item" chosen under Options (AH scans). A quick scan (the box beside the button) searches
@@ -202,18 +202,6 @@ local function scopeItems(scope, cheapest, quick)
   return list
 end
 
---- The materials the addon prices, as a set: what writs ask for and what fills crates.
-local function materialSet()
-  local set = {}
-  for _, writ in ipairs(ns.writs) do
-    if writ.item then set[writ.item] = true end
-  end
-  for _, crate in ipairs(ns.crates) do
-    for _, bundle in ipairs(crate.bundles) do set[bundle.item] = true end
-  end
-  return set
-end
-
 --- The items to scan for a scope, cheapest first (with `quick`, a quick scan's), with the
 --- game asked to load each one's name.
 local function itemsToScan(scope, quick)
@@ -370,6 +358,14 @@ end
 local function itemsToCount()
   local ids, seen = {}, {}
   local prices = ns.ScannedPrices() or {}
+  -- After a download: just the items it left out that the search found listed.
+  if scan.countOnly then
+    for _, id in ipairs(scan.countOnly) do
+      local price = prices[id]
+      if price and (price[1] or 0) > 0 then ids[#ids + 1] = id end
+    end
+    return ids
+  end
   local limit = tonumber(ns.db.scanCountMax) or 25
   if limit <= 0 then limit = math.huge end
   local function listed(id)
@@ -597,21 +593,15 @@ if DOWNLOAD and hooksecurefunc then
 end
 
 --- Note what a download found for each item the addon prices: its lowest price, how many
---- are listed, and how many at or near that price. When it carried materials, what it
---- doesn't list is noted as not listed; when it carried none, the auction house leaves
---- stackable goods out of it, and those keep what they had (a scan waiting on the
---- download searches them). A price or count noted after the download came (buying
---- searches again, and so does a scan) is newer than it, and stays.
+--- are listed, and how many at or near that price. What it doesn't list keeps what it had:
+--- a download can leave out an item that is listed (WoW Forever left out Masterwork
+--- Target Dummies 39 were listed of, and others, a few each time), so a scan waiting on
+--- the download searches those, and counts the ones the search finds listed. A price or
+--- count noted after the download came (buying searches again, and so does a scan) is
+--- newer than it, and stays.
 local function applyDownload(done)
   local prices = ns.ScannedPrices()
   if not prices then return end
-  local withMaterials = false
-  for id in pairs(done.rows) do
-    if done.materials[id] then
-      withMaterials = true
-      break
-    end
-  end
   local now, found, total = done.at, 0, 0
   local settled = {}
   for id in pairs(done.want) do
@@ -635,15 +625,11 @@ local function applyDownload(done)
       if ns.RecordListed then ns.RecordListed(id, all, low) end
       found = found + 1
       settled[id] = "listed"
-    elseif withMaterials then
-      prices[id] = { 0, now }
-      priced[id] = GetTime and GetTime() or 0
-      if ns.RecordListed then ns.RecordListed(id, 0, 0) end
-      settled[id] = "none"
     end
   end
   if scan and scan.state == "read" then
-    -- The scan goes on with what the download left: searches, or its end.
+    -- The scan goes on with what the download left: a search for each item it didn't
+    -- list, then a count of those the search finds listed; or its end.
     scan.auctions = done.count
     for id, how in pairs(settled) do
       if scan.pos[id] and not scan.settled[id] then
@@ -652,6 +638,11 @@ local function applyDownload(done)
         if how == "listed" then scan.found = scan.found + 1 end
       end
     end
+    scan.countOnly = {}
+    for _, item in ipairs(scan.items) do
+      if not scan.settled[item.id] then scan.countOnly[#scan.countOnly + 1] = item.id end
+    end
+    scan.count = MODERN and #scan.countOnly > 0
     scan.index = 1
     nextSearch()
   else
@@ -670,7 +661,7 @@ local function startReading()
   local want = {}
   for _, item in ipairs(scopeItems(nil)) do want[item.id] = true end
   reading = {
-    index = 0, count = AH.GetNumReplicateItems() or 0, want = want, materials = materialSet(), rows = {}, at = stamp(),
+    index = 0, count = AH.GetNumReplicateItems() or 0, want = want, rows = {}, at = stamp(),
   }
   if scan and scan.state == "download" then scan.state = "read" end
   reader:Show()
