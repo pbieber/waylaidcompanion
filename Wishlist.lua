@@ -134,20 +134,20 @@ function ns.Wishlist()
   return items
 end
 
---- Whether character `key` has handed in a writ (by its writ item) today, on either side.
+--- Whether character `key` has handed in a writ (by its writ item), on either side.
 local function writDone(key, writItem)
   for _, writ in ipairs(ns.writs) do
-    if writ.writItem == writItem and writ.quest and ns.CharacterDoneToday(key, writ.quest) then
+    if writ.writItem == writItem and writ.quest and ns.CharacterDone(key, writ.quest) then
       return true
     end
   end
   return false
 end
 
---- What on the wishlist character `key` is done with for today. A writ is done once its
---- daily quest is handed in, and the material it came with is used up: `used` counts it,
---- and a material is done once nothing else on the list (another writ, a crate, which is
---- no daily) still wants any. Back at the daily reset.
+--- What on the wishlist character `key` is done with. A writ is done once its quest is
+--- handed in (a one-time quest), and the material it came with is used up: `used` counts
+--- it, and a material is done once nothing else on the list (another writ, a crate)
+--- still wants any.
 --- Returns done { [item] = true }, used { [material] = count }.
 function ns.WishDone(key)
   local l, writs = list(), lookups()
@@ -166,7 +166,7 @@ function ns.WishDone(key)
   return done, used
 end
 
---- The wishlist less what the target is done with today.
+--- The wishlist less what the target is done with.
 local function stillWanted(target)
   local done, used = ns.WishDone(target)
   local out = {}

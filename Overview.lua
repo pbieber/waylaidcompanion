@@ -2,11 +2,12 @@
 The window's first page:
 
   - a bar, drawn like the experience bar, for the way to the next reputation standing;
-  - Today: how many daily turn-ins are left today, and the reputation they are worth;
-  - Cost: roughly what the next standing costs in writs at AH prices, and how many days
-    it takes, handing in the cheapest COST_DAILY a day, or every writ there is a day
-    (ns.WritPlan); and in Forged Delivery Receipts, bought with Merchant's Favor from
-    the crate that pays favor cheapest;
+  - Completion: how many of the writs are handed in (each once: they are one-time quests
+    since the hotfix of 2026-12-08), and the reputation the open ones are worth;
+  - Cost: roughly what the next standing costs in writs at AH prices, handing in the
+    open writs cheapest per rep first (ns.WritPlan), and what every open writ costs; and
+    in Forged Delivery Receipts, bought with Merchant's Favor from the crate that pays
+    favor cheapest;
   - Turn-ins needed: how many writs of each tier that takes, and how many to Exalted.
 
 ns.BuildOverview makes the frame; UI.lua places it and calls its Refresh.
@@ -16,11 +17,10 @@ local _, ns = ...
 if not CreateFrame then return end
 
 local GREY = "ff808080"
+local ORANGE = "ffff8040"
 local SEGMENTS = 20 -- the experience bar's
 local ROW = 22
 local COLUMNS = { 10, 250, 440 }
--- The writs a day of the Cost box's first plan.
-local COST_DAILY = 20
 -- A Forged Delivery Receipt (item 262902): bought for RECEIPT_FAVOR Merchant's Favor,
 -- handed in for RECEIPT_REP reputation.
 local RECEIPT_FAVOR, RECEIPT_REP = 15, 50
@@ -50,10 +50,6 @@ local BAR_COLOR = {
 local function number(n)
   if BreakUpLargeNumbers then return BreakUpLargeNumbers(n) end
   return tostring(n)
-end
-
-local function turnIns(reputation, each)
-  return number(math.ceil(reputation / each))
 end
 
 --- A table of text cells: rows of three, the first row its column titles.
@@ -149,16 +145,16 @@ function ns.BuildOverview(parent, width)
     ns.Skin.Border(f, ns.Skin.color.line, "BORDER", back)
   end
 
-  -- The boxes, top down, each a card with a heading: Today, Cost, Turn-ins needed.
+  -- The boxes, top down, each a card with a heading: Completion, Cost, Turn-ins needed.
   local top = -88
-  local todayRows = 2 + #ns.WRIT_TIERS
-  card(top + 8, top - 44 - todayRows * ROW - 6)
-  heading("Today", top)
-  f.todayLine = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  f.todayLine:SetPoint("TOPLEFT", 10, top - 20)
-  f.today = makeGrid(f, top - 44, todayRows)
+  local doneRows = 2 + #ns.WRIT_TIERS
+  card(top + 8, top - 44 - doneRows * ROW - 6)
+  heading("Completion", top)
+  f.doneLine = f:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  f.doneLine:SetPoint("TOPLEFT", 10, top - 20)
+  f.done = makeGrid(f, top - 44, doneRows)
 
-  top = top - 44 - todayRows * ROW - 26
+  top = top - 44 - doneRows * ROW - 26
   local costRows = 4
   card(top + 8, top - 18 - costRows * ROW - 24)
   heading("Cost", top)
@@ -176,18 +172,19 @@ function ns.BuildOverview(parent, width)
   f.needed = makeGrid(f, top - 18, neededRows)
   f.neededNote = f:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
   f.neededNote:SetPoint("TOPLEFT", 10, top - 18 - neededRows * ROW - 4)
-  f.neededNote:SetText("If all of one tier.")
+  f.neededNote:SetText("If all of one tier. Orange: more than the tier has open.")
 
   --- A Cost row's cells: the plan's cost ("+ ?" when a writ in it has no price, "*" when
-  --- a price is old) and its days.
+  --- a price is old) and its writs ("not enough" when every open writ falls short).
   local function planCells(plan)
-    if plan.none then return ns.Color(GREY, "no writs"), "" end
-    if not ns.HasPrices() then return ns.Color(GREY, "no prices"), "" end
+    if plan.none then return ns.Color(GREY, "no writs open"), "" end
+    local writs = ("%d writ%s"):format(plan.writs, plan.writs == 1 and "" or "s")
+    if plan.short then writs = writs .. ns.Color(ORANGE, "  not enough") end
+    if not ns.HasPrices() then return ns.Color(GREY, "no prices"), writs end
     local text = ns.SignedCoins(plan.cost)
-    if plan.partial then text = text .. ns.Color("ffff8040", " + ?") end
-    if plan.old then text = text .. ns.Color("ffff8040", " *") end
-    local days = ("%d day%s"):format(plan.days, plan.days == 1 and "" or "s")
-    return text, days .. ns.Color(GREY, ("  (%d writs)"):format(plan.writs))
+    if plan.partial then text = text .. ns.Color(ORANGE, " + ?") end
+    if plan.old then text = text .. ns.Color(ORANGE, " *") end
+    return text, writs
   end
 
   --- The Receipts row's cells for `goal` reputation: the receipts' favor at the cheapest
@@ -199,8 +196,8 @@ function ns.BuildOverview(parent, width)
     local crate, cost = cheapestCrate()
     if not crate then return ns.Color(GREY, "no crate prices"), count end
     local text = ns.SignedCoins(receipts * RECEIPT_FAVOR * cost.perFavor)
-    if cost.partial then text = text .. ns.Color("ffff8040", " + ?") end
-    if cost.old then text = text .. ns.Color("ffff8040", " *") end
+    if cost.partial then text = text .. ns.Color(ORANGE, " + ?") end
+    if cost.old then text = text .. ns.Color(ORANGE, " *") end
     return text, count .. "  " .. ns.Color(ns.CRATE_COLOR[crate.tier] or GREY, crate.name)
   end
   local RECEIPT_LABEL = "Forged Delivery Receipt"
@@ -208,7 +205,7 @@ function ns.BuildOverview(parent, width)
 
   function f:Refresh()
     local rep = ns.Reputation()
-    local today = ns.Today()
+    local done = ns.Completion()
     local tiers = #ns.WRIT_TIERS
 
     if not rep then
@@ -250,9 +247,15 @@ function ns.BuildOverview(parent, width)
         if rep.exalted then
           self.needed:Row(1 + tier, tierLabel(tier), ns.Color(GREY, "none"), "")
         else
-          self.needed:Row(1 + tier, tierLabel(tier),
-            turnIns(rep.toNext, ns.WRIT_REP[tier]) .. " turn-ins",
-            not nextIsExalted and (turnIns(rep.toExalted, ns.WRIT_REP[tier]) .. " turn-ins") or "")
+          -- Orange when the tier has fewer writs open than that.
+          local open = done[tier].open
+          local function needed(reputation)
+            local n = math.ceil(reputation / ns.WRIT_REP[tier])
+            local text = number(n) .. " turn-ins"
+            return n > open and ns.Color(ORANGE, text) or text
+          end
+          self.needed:Row(1 + tier, tierLabel(tier), needed(rep.toNext),
+            not nextIsExalted and needed(rep.toExalted) or "")
         end
       end
     end
@@ -261,44 +264,41 @@ function ns.BuildOverview(parent, width)
       for tier = 1, tiers do self.needed:Row(1 + tier, tierLabel(tier), "", "") end
     end
 
-    -- Cost: the next standing, two ways.
+    -- Cost: the next standing through the cheapest open writs, every open writ, receipts.
+    local every = ns.WritPlan()
+    local everyLabel = "Every open writ" .. ns.Color(GREY, ("  %s rep"):format(number(every.rep)))
     if not rep or rep.exalted then
-      self.cost:Row(1, "Plan", "Cost", "Days")
-      self.cost:Row(2, ("Cheapest %d a day"):format(COST_DAILY), ns.Color(GREY, rep and "Exalted" or ""), "")
-      self.cost:Row(3, "Every writ a day", ns.Color(GREY, rep and "Exalted" or ""), "")
+      self.cost:Row(1, "Plan", "Cost", "Writs")
+      self.cost:Row(2, "Cheapest per rep first", ns.Color(GREY, rep and "Exalted" or ""), "")
+      self.cost:Row(3, everyLabel, planCells(every))
       self.cost:Row(4, RECEIPT_LABEL, ns.Color(GREY, rep and "Exalted" or ""), "")
       self.costNote:SetText(rep and "" or "Faction unknown.")
     else
       local nextName = ns.StandingName(math.min(rep.standing + 1, 8))
-      local cheap, every = ns.WritPlan(rep.toNext, COST_DAILY), ns.WritPlan(rep.toNext)
-      self.cost:Row(1, "To " .. nextName, "Cost", "Days")
-      local cost, days = planCells(cheap)
-      self.cost:Row(2, ("Cheapest %d a day"):format(COST_DAILY)
-        .. ns.Color(GREY, ("  %s rep"):format(number(cheap.daily))), cost, days)
-      cost, days = planCells(every)
-      self.cost:Row(3, "Every writ a day" .. ns.Color(GREY, ("  %s rep"):format(number(every.daily))),
-        cost, days)
+      local cheap = ns.WritPlan(rep.toNext)
+      self.cost:Row(1, "To " .. nextName, "Cost", "Writs")
+      self.cost:Row(2, "Cheapest per rep first", planCells(cheap))
+      self.cost:Row(3, everyLabel, planCells(every))
       self.cost:Row(4, RECEIPT_LABEL, receiptCells(rep.toNext))
       local note = ("%s rep, at AH prices"):format(number(rep.toNext))
-      note = note .. ", less coin pouch silver"
-      note = note .. ". Counting today's open writs. Cheapest per rep first."
+      note = note .. ", less coin pouch silver. Only the writs not handed in yet."
       if cheap.partial or every.partial then note = note .. " + ?  a writ has no price." end
       self.costNote:SetText(note)
     end
 
-    if today.open == 0 then
-      self.todayLine:SetText("All done today.")
+    if done.open == 0 then
+      self.doneLine:SetText(("All %s writs handed in."):format(number(done.total)))
     else
-      self.todayLine:SetText(("Open today: %s turn-in%s, %s rep."):format(
-        ns.Color("ff40d040", number(today.open)), today.open == 1 and "" or "s",
-        ns.Color("ff40d040", number(today.rep))))
+      self.doneLine:SetText(("Handed in: %s of %s writs. Open: %s rep."):format(
+        ns.Color("ff40d040", number(done.done)), number(done.total),
+        ns.Color("ff40d040", number(done.rep))))
     end
-    self.today:Row(1, "Tier", "Open", "Rep left")
+    self.done:Row(1, "Tier", "Handed in", "Rep left")
     for tier = 1, tiers do
-      local t = today[tier]
-      self.today:Row(1 + tier, tierLabel(tier), ("%d of %d"):format(t.open, t.total), number(t.rep))
+      local t = done[tier]
+      self.done:Row(1 + tier, tierLabel(tier), ("%d of %d"):format(t.done, t.total), number(t.rep))
     end
-    self.today:Row(2 + tiers, "All", ("%d of %d"):format(today.open, today.total), number(today.rep))
+    self.done:Row(2 + tiers, "All", ("%d of %d"):format(done.done, done.total), number(done.rep))
   end
 
   return f

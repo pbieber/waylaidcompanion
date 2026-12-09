@@ -1,7 +1,7 @@
 --[[
 Markers on the world map: one for each NPC that takes Craftsman's Writs, and one for the
 player's crate camp. Hovering a marker lists the writs handed in there and whether each
-is still available today: Done, Ready with a tick (writ and material in bags), Writ with a
+is still open: Done, Ready with a tick (writ and material in bags), Writ with a
 tick and Material with a cross (or the other way round) for half of it in bags, or Open.
 When what the bags lack (the writ, or for a writ in bags its material) is elsewhere on the
 account (bank, mail, another character), the writ's and the material's counts follow
@@ -129,9 +129,9 @@ local function showTooltip(pin)
     end
   else
     if stop.open > 0 then
-      GameTooltip:AddLine(("Daily turn-ins available: %d of %d"):format(stop.open, #stop.writs), 0.25, 0.82, 0.25)
+      GameTooltip:AddLine(("Turn-ins open: %d of %d"):format(stop.open, #stop.writs), 0.25, 0.82, 0.25)
     else
-      GameTooltip:AddLine("All turn-ins here are done for today", 0.5, 0.5, 0.5)
+      GameTooltip:AddLine("All turn-ins here are done", 0.5, 0.5, 0.5)
     end
     GameTooltip:AddLine(" ")
     for _, writ in ipairs(stop.writs) do

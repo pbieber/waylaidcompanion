@@ -4,7 +4,7 @@ house, mail, a link in chat). Each line can be turned off, and each kind entirel
 Options page (Tooltips).
 
 A writ:
-  Expert writ                              +125 reputation    (tier and reputation)
+  Expert writ                              +225 reputation    (tier and reputation)
   Made with Alchemy 205                                       (profession and skill)
   Needs: 5 x Mithril Bar                            1g 20s    (material and its cost)
   Turn in: Tanaris                  Vizzklick (51.0, 27.4)    (zone, then NPC and where)

@@ -1,7 +1,7 @@
 --[[
 The window: a menu down the left, a page on the right.
 
-  Overview           - rep and what is left today (Overview.lua)
+  Overview           - rep and how many writs are handed in (Overview.lua)
   Craftsman's Writs  - every writ, by tier, profession or cost
   Waylaid Crates     - every crate and its material, by tier, profession or cost
   Fastcraft          - the crates in the bags and what in the bags fills them
@@ -228,7 +228,8 @@ end
 --- it (a crate's materials) with it. A row sorts by its `sorts[col]` when it has `sorts`,
 --- else by its cell's text (cellValue); rows with nothing to sort by go last, as they were.
 --- A sort value { last = true, value } (a cost missing a part's price) goes after every
---- whole value, whichever way, sorted among its kind by `value`.
+--- whole value, whichever way, sorted among its kind by `value`. A row marked `sink` (a
+--- writ handed in) goes after every row that isn't, whichever column and way.
 local function sortEntries(page, entries)
   local by = ns.db.columnSort and ns.db.columnSort[page]
   if not (by and by.col) then return end
@@ -238,6 +239,7 @@ local function sortEntries(page, entries)
     return cellValue(entry.cells and entry.cells[col])
   end
   local function before(a, b)
+    if a.sink ~= b.sink then return b.sink end
     local x, y = a.value, b.value
     -- After the whole values, before nothing at all: those marked last.
     local lx, ly = type(x) == "table", type(y) == "table"
@@ -262,7 +264,7 @@ local function sortEntries(page, entries)
     local units = {}
     for _, entry in ipairs(run) do
       if (entry.indent or 0) <= base or #units == 0 then
-        units[#units + 1] = { i = #units + 1, value = value(entry), rows = {} }
+        units[#units + 1] = { i = #units + 1, value = value(entry), rows = {}, sink = entry.sink == true }
       end
       local rows = units[#units].rows
       rows[#rows + 1] = entry
@@ -1157,7 +1159,7 @@ function costSort(value, partial)
   return value
 end
 
--- The Today column in order: what can be handed in first, done last.
+-- The Status column in order: what can be handed in first, done last.
 local STATE_ORDER = { ready = 1, holding = 2, open = 3, done = 4 }
 
 --- The Available heading's tip, for writs or crates.
@@ -1181,7 +1183,9 @@ local function writEntry(writ, sort, cost)
     -- rarity colour (Options).
     second = ns.Color(ns.WRIT_COLOR[writ.tier], ("%s %d"):format(writ.profession, writ.skill))
   end
-  local tip = "Craftsman's Writ: " .. writ.name .. "\nDaily."
+  local state = ns.WritState(writ)
+  local tip = "Craftsman's Writ: " .. writ.name .. "\nOne-time quest."
+  if state == "done" then tip = tip .. " Handed in." end
   if npc then
     tip = tip .. ("\nTurn in: %s, %s (%.1f, %.1f)"):format(npc.name, npc.zone, npc.x, npc.y)
   else
@@ -1197,6 +1201,8 @@ local function writEntry(writ, sort, cost)
     key = writ,
     scan = { writ.writItem, writ.item },
     value = writValue(cost),
+    -- Handed in: below the writs still open, however the list is sorted.
+    sink = state == "done",
     tip = function()
       if ns.AuctionHouseOpen() and ns.CanBuy() then
         return tip .. "\n|cff40d040Click: buy.|r"
@@ -1221,7 +1227,7 @@ local function writEntry(writ, sort, cost)
       availableText(writ.writItem, writ.item, writ.count),
       ownedText(writ.writItem),
       npc and npc.zone or ns.Color(GREY, "Unknown"),
-      STATE_TEXT[ns.WritState(writ)],
+      STATE_TEXT[state],
     },
     -- What each column sorts by (a click on its heading).
     sorts = {
@@ -1232,7 +1238,7 @@ local function writEntry(writ, sort, cost)
       availableCount(writ.writItem, writ.item, writ.count),
       ns.AccountHoldings(writ.writItem).total,
       npc and npc.zone:lower() or nil,
-      STATE_ORDER[ns.WritState(writ)],
+      STATE_ORDER[state],
     },
     click = function()
       if ns.AuctionHouseOpen() and ns.CanBuy() then
@@ -1245,7 +1251,7 @@ local function writEntry(writ, sort, cost)
   }
 end
 
--- Writ, profession or tier, rep, cost per 100 rep, available, owned, zone, today: widths,
+-- Writ, profession or tier, rep, cost per 100 rep, available, owned, zone, status: widths,
 -- and the setting that hides a column (layout).
 local WRIT_WIDTHS = { 170, 90, 38, 100, 62, 90, 100, 60 }
 -- The columns hidden until the player chooses (the column menu): by the settings that
@@ -1298,16 +1304,23 @@ pages.writs = {
     end
     local sort = ns.db.writSort
     local term = searchTerm()
-    local sorted, costs = {}, {}
+    local sorted, costs, done = {}, {}, {}
     for _, writ in ipairs(ns.writs) do
       local npc = term and ns.WritNpc(writ)
       if ns.ForPlayer(writ) and (not term or matches(term, writ.name, ns.Item(writ.item, writ.name),
           writ.profession, ns.WRIT_TIERS[writ.tier], npc and npc.name, npc and npc.zone)) then
         sorted[#sorted + 1] = writ
         costs[writ] = ns.WritCost(writ)
+        done[writ] = ns.WritState(writ) == "done"
       end
     end
+    -- Within each group the writs handed in go last (sortEntries keeps them there when a
+    -- column is sorted).
     table.sort(sorted, function(a, b)
+      local ga, gb = a.tier, b.tier
+      if sort == "profession" then ga, gb = a.profession, b.profession end
+      if sort ~= "list" and ga ~= gb then return ga < gb end
+      if done[a] ~= done[b] then return done[b] end
       if sort == "profession" then
         if a.profession ~= b.profession then return a.profession < b.profession end
         if a.tier ~= b.tier then return a.tier < b.tier end
@@ -1319,7 +1332,7 @@ pages.writs = {
       return a.name < b.name
     end)
     local entries, last, folded, head = {}, nil, false, nil
-    local total, done = 0, 0
+    local total, handed = 0, 0
     for _, writ in ipairs(sorted) do
       local group
       if sort == "list" then
@@ -1341,12 +1354,12 @@ pages.writs = {
             ns.WRIT_COLOR[writ.tier], ("+%d rep each"):format(ns.WRIT_REP[writ.tier]))
         end
         entries[#entries + 1] = head
-        total, done = 0, 0
+        total, handed = 0, 0
       end
       -- The header counts its group, folded or not.
       total = total + 1
-      if ns.WritState(writ) == "done" then done = done + 1 end
-      head.right = ("%d / %d done"):format(done, total)
+      if done[writ] then handed = handed + 1 end
+      head.right = ("%d / %d done"):format(handed, total)
       if not folded then entries[#entries + 1] = writEntry(writ, sort, costs[writ]) end
     end
     if term and #entries == 0 then entries[1] = noMatch(term) end
@@ -1354,7 +1367,9 @@ pages.writs = {
       "Writ", sort == "profession" and "Tier" or "Profession", "Rep",
       { writCostHeading(), writCostTip() },
       { "Available", availableTip("writs", "material") },
-      { "Owned", ownedTip("Writs") }, "Zone", "Today",
+      { "Owned", ownedTip("Writs") }, "Zone",
+      { "Status", "Writs are one-time quests: Done once handed in, and listed last.\n"
+        .. "Ready: the writ and its material are in the bags. In bags: the writ only." },
     }
     local spec = {}
     for i, width in ipairs(WRIT_WIDTHS) do
@@ -1761,14 +1776,14 @@ pages.fastcraft = {
   end,
 }
 
--- NPC, location, today, cost.
+-- NPC, location, status, cost.
 local STOP_COLUMNS = { 0, 290, 380, 520, 710 }
--- Listing writs (Options): writ, NPC, today, cost.
+-- Listing writs (Options): writ, NPC, status, cost.
 local TURNIN_WRIT_COLUMNS = { 0, 280, 470, 550, 710 }
 
 --- What a group of writs costs, writ and material, shaped like a writ's cost so the
 --- writs page's Cost column shows it: { net, perRep (over all their reputation),
---- partial, old }. The writs open today only; `done` when none is. For the breakdown:
+--- partial, old }. The writs not handed in only; `done` when none is. For the breakdown:
 --- open (how many), writs and materials (what their priced parts cost), pouches (the coin
 --- pouches' average silver, for the writs with a price; net = writs + materials -
 --- pouches), noWrit and noMaterial (how many have no price for that part), age (days
@@ -1808,14 +1823,14 @@ end
 local function writsCostLines(cost)
   local lines = { { " " } }
   if cost.done then
-    lines[#lines + 1] = { ns.Color(GREY, "All handed in today.") }
+    lines[#lines + 1] = { ns.Color(GREY, "All handed in.") }
     return lines
   end
   if not ns.HasPrices() then
     costLines(lines, {})
     return lines
   end
-  lines[#lines + 1] = { ns.Color(GOLD, ("%d writ%s open today, +%d rep"):format(cost.open,
+  lines[#lines + 1] = { ns.Color(GOLD, ("%d writ%s open, +%d rep"):format(cost.open,
     cost.open == 1 and "" or "s", cost.rep)) }
   local function part(label, copper, missing)
     lines[#lines + 1] = { "  " .. label, ns.Coins(copper) .. (missing > 0 and ns.Color(ORANGE, " + ?") or "") }
@@ -1885,9 +1900,9 @@ pages.turnins = {
       }
     end
     -- Writ turn-ins, a continent at a time, then a zone at a time: by name, cheapest
-    -- first (as the Cost switch has it), or most reputation open today first (cheaper
+    -- first (as the Cost switch has it), or most reputation still open first (cheaper
     -- first among equals), the zones within their continent and the recipients within
-    -- their zone.
+    -- their zone. Whatever is all handed in goes last: zones, recipients and writs.
     local byCost, byRep = ns.db.turninSort == "cost", ns.db.turninSort == "rep"
     local byWrit = ns.db.turninRows == "writ"
     -- The writs this character left out (the X at a row's end): not in a cost, a zone's
@@ -1934,7 +1949,7 @@ pages.turnins = {
       if a and b and a ~= b then return a < b end
       return nil
     end
-    --- By rep: the most reputation from the writs open today first, then by cost.
+    --- By rep: the most reputation from the writs still open first, then by cost.
     local function moreRep(x, y)
       if x.rep ~= y.rep then return x.rep > y.rep end
       return cheaper(x, y)
@@ -1947,6 +1962,7 @@ pages.turnins = {
         if y.continent == "Elsewhere" then return true end
         return x.continent < y.continent
       end
+      if (x.open == 0) ~= (y.open == 0) then return y.open == 0 end
       if order then
         local first = order(x.cost, y.cost)
         if first ~= nil then return first end
@@ -1955,6 +1971,7 @@ pages.turnins = {
     end)
     for _, zone in ipairs(zones) do
       table.sort(zone.stops, function(x, y)
+        if (x.open == 0) ~= (y.open == 0) then return y.open == 0 end
         if order then
           local first = order(x.cost, y.cost)
           if first ~= nil then return first end
@@ -2003,7 +2020,7 @@ pages.turnins = {
           value = not cost.done and writValue(cost) or nil,
           tip = function()
             if ns.AuctionHouseOpen() and ns.CanBuy() and cost.open > 0 then
-              return zone.name .. "\n|cff40d040Click: buy the writs open today here and their material"
+              return zone.name .. "\n|cff40d040Click: buy the writs still open here and their material"
                 .. (left > 0 and ", but those left out" or "") .. ".|r"
             end
             return zone.name
@@ -2027,11 +2044,13 @@ pages.turnins = {
             local npcHit = zoneHit or matches(term, stop.npc.name)
             for _, writ in ipairs(stop.writs) do
               if npcHit or matches(term, writ.name, ns.Item(writ.item, writ.name), writ.profession) then
-                rows[#rows + 1] = { writ = writ, npc = stop.npc, cost = writsCost({ writ }) }
+                rows[#rows + 1] = { writ = writ, npc = stop.npc, cost = writsCost({ writ }),
+                  done = ns.WritState(writ) == "done" }
               end
             end
           end
           table.sort(rows, function(x, y)
+            if x.done ~= y.done then return y.done end
             if order then
               local first = order(x.cost, y.cost)
               if first ~= nil then return first end
@@ -2081,7 +2100,7 @@ pages.turnins = {
             if stop.open == 0 then
               status = ns.Color(GREY, "Done")
             elseif stop.held > 0 then
-              -- Of the writs open today: green when the bags hold them all, yellow while
+              -- Of the writs still open: green when the bags hold them all, yellow while
               -- some are still missing.
               status = ns.Color(stop.held >= stop.open and GREEN or GOLD,
                 ("%d of %d in bags"):format(stop.held, stop.open))
@@ -2100,7 +2119,7 @@ pages.turnins = {
               value = not stopCost.done and writValue(stopCost) or nil,
               tip = function()
                 if ns.AuctionHouseOpen() and ns.CanBuy() then
-                  return tip .. "\n|cff40d040Click: buy the writs open today and their material.|r"
+                  return tip .. "\n|cff40d040Click: buy the writs still open and their material.|r"
                 end
                 return tip .. "\nClick: map."
               end,
@@ -2138,14 +2157,14 @@ pages.turnins = {
     local mapTip = ("On the world map (/pwc map). Known turn-ins: %d of %d."):format(known, total)
     if byWrit then
       return entries, TURNIN_WRIT_COLUMNS, nil, {
-        { "Writ", "Each zone's writs (Options: Turn-ins). " .. mapTip }, "NPC", "Today",
+        { "Writ", "Each zone's writs (Options: Turn-ins). " .. mapTip }, "NPC", "Status",
         { writCostHeading(), writCostTip() },
       }
     end
     return entries, STOP_COLUMNS, nil, {
       { "NPC", mapTip },
-      "Location", "Today",
-      { writCostHeading(), "The writs not handed in today.\n" .. writCostTip() },
+      "Location", "Status",
+      { writCostHeading(), "The writs not handed in yet.\n" .. writCostTip() },
     }
   end,
 }
@@ -2666,7 +2685,7 @@ pages.wishlist = {
     end
     local entries = {}
     local who = ns.ShownName(target)
-    local doneToday, usedToday = ns.WishDone(target)
+    local doneWish, usedWish = ns.WishDone(target)
     for _, group in ipairs(WISH_GROUPS) do
       local items = rows[group[1]]
       table.sort(items, function(a, b)
@@ -2678,14 +2697,14 @@ pages.wishlist = {
         entries[#entries + 1] = head
         local nReady, nDone = 0, 0
         for _, row in ipairs(items) do
-          -- Done once the target has handed in the writ today (its material with it);
-          -- Ready once the bags and bank hold enough; enough only with the mailbox
-          -- counted: Mailbox, in yellow. A material shared with a writ handed in today
-          -- still needs what the rest of the list wants.
+          -- Done once the target has handed in the writ (its material with it); Ready
+          -- once the bags and bank hold enough; enough only with the mailbox counted:
+          -- Mailbox, in yellow. A material shared with a writ handed in still needs what
+          -- the rest of the list wants.
           local held = ns.CharacterHoldings(target, row.id)
-          local need = row.count - (usedToday[row.id] or 0)
+          local need = row.count - (usedWish[row.id] or 0)
           local missing = math.max(0, need - held.total)
-          local done = doneToday[row.id]
+          local done = doneWish[row.id]
           local ready = not done and held.bags + held.bank >= need
           if done then nDone = nDone + 1 elseif ready then nReady = nReady + 1 end
           local _, icon = ns.Item(row.id, row.name)
@@ -2730,7 +2749,7 @@ pages.wishlist = {
       "Item", "Wanted", "Bags", "Bank", "Mail",
       { "Missing", "Wanted less what the character has in its bags, bank and mailbox.\n"
         .. "Ready: the bags and bank hold enough. Mailbox: enough only with what is in the mailbox.\n"
-        .. "Done: the writ's daily is handed in today (and its material with it), until the reset." },
+        .. "Done: the writ is handed in (and its material with it). Writs are one-time quests." },
     }
   end,
 }

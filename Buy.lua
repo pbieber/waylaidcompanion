@@ -12,7 +12,7 @@ small window inside the auction house window. It goes through two steps:
      fill already need none.
 
 From the turn-ins page, clicking a writ recipient buys every writ of theirs not held or
-handed in today, one each, then the material those writs ask for, less what the bags hold.
+handed in yet, one each, then the material those writs ask for, less what the bags hold.
 Clicking a zone does the same for every recipient in it.
 
 Each step shows the item and "Paying <price> for:" above it.
@@ -1286,7 +1286,7 @@ function ns.BuyList(title, list)
 end
 
 --- Buy what writ recipients (stops from ns.Stops) want: one of each of their writs not
---- handed in today and not in the bags, then the material for those and the writs held,
+--- handed in yet and not in the bags, then the material for those and the writs held,
 --- less what the bags hold (writs asking for the same material share it, across
 --- recipients too). `title` heads the window.
 function ns.BuyForStops(stops, title)

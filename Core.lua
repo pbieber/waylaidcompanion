@@ -2,7 +2,7 @@
 Pugger Waylaid Companion: Craftsman's Writs, Waylaid Crates and where they go.
 
 This file is the part with no frames in it: the lists the pages and the map draw from,
-what the player holds, and what is done for today. UI.lua is the window, Overview.lua its
+what the player holds, and which writs are handed in. UI.lua is the window, Overview.lua its
 first page, Map.lua the world map markers, Minimap.lua the minimap button, and Learn.lua
 notes down turn-ins the shipped data does not know yet.
 ]]
@@ -24,15 +24,17 @@ end
 
 -- Writ tiers by index, as Data/Writs.lua stores them.
 ns.WRIT_TIERS = { "Journeyman", "Expert", "Artisan" }
-ns.WRIT_REP = { 75, 125, 200 }
+-- Since the hotfix of 2026-12-08 (was 75, 125, 200).
+ns.WRIT_REP = { 175, 225, 300 }
 -- Each writ turn-in gives a Coin Pouch (one item per tier, all named the same). What a pouch
--- pays, in copper, by tier: { low, high, average }. Rounded from 75 pouches opened in
--- November 2026 (Journeyman 20.62s to 48.81s, Expert 54.96s to 99.97s); the Artisan figures
--- rest on one pouch (1g 58s 78c) and are not confirmed yet.
+-- pays, in copper, by tier: { low, high, average }. The hotfix of 2026-12-08 raised the
+-- most a pouch pays to 1g, 2g 50s and 6g (was 50s, 1g and 2g). Before it, 75 pouches
+-- opened in November 2026 paid Journeyman 20.62s to 48.81s and Expert 54.96s to 99.97s;
+-- the figures here are those ranges scaled to the new highs, not yet seen in game.
 ns.WRIT_POUCH = {
-  { 2000, 5000, 3500 },
-  { 5000, 10000, 7500 },
-  { 10000, 20000, 15000, unconfirmed = true },
+  { 4000, 10000, 7000, unconfirmed = true },
+  { 12500, 25000, 18750, unconfirmed = true },
+  { 30000, 60000, 45000, unconfirmed = true },
 }
 -- Crate tiers have one more rung below.
 ns.CRATE_TIERS = { "Apprentice", "Journeyman", "Expert", "Artisan" }
@@ -166,7 +168,7 @@ end
 --- up.
 function ns.AbsorbCharacter(db, old, new)
   if old == new then return end
-  for _, saved in ipairs({ db.bags, db.bank, db.mail, db.recipes or {}, db.doneToday or {} }) do
+  for _, saved in ipairs({ db.bags, db.bank, db.mail, db.recipes or {}, db.done or {} }) do
     if saved[old] ~= nil then
       if saved[new] == nil then saved[new] = saved[old] end
       saved[old] = nil
@@ -566,42 +568,33 @@ function ns.CrateCost(crate)
   return cost
 end
 
---- True once a writ's quest has been handed in today. The writs are daily quests, so
---- the game's "completed" flag for one clears at the daily reset.
-function ns.DoneToday(quest)
+--- True once a writ's quest has been handed in. Since the hotfix of 2026-12-08 the writs
+--- are one-time quests (they were dailies), so the game's "completed" flag stays.
+function ns.Done(quest)
   return IsQuestDone and IsQuestDone(quest) and true or false
 end
 
---- Seconds until the daily reset, nil where the client cannot say.
-local function untilReset()
-  local dt = C_DateAndTime
-  local s = dt and dt.GetSecondsUntilDailyReset and dt.GetSecondsUntilDailyReset()
-  if not tonumber(s) and GetQuestResetTime then s = GetQuestResetTime() end
-  s = tonumber(s)
-  return s and s > 0 and s or nil
-end
-
---- Note which writs the character played has handed in today, for the other characters'
---- pages (the game only answers for the character played): ns.db.doneToday[key] =
---- { reset = when the day ends (time()), quests = { [quest] = true } }.
-function ns.SaveDoneToday()
+--- Note which writs the character played has handed in, for the other characters' pages
+--- (the game only answers for the character played): ns.db.done[key] = { [quest] = true }.
+function ns.SaveDone()
   local db, key = ns.db, ns.Character and ns.Character()
-  if not (db and key and time) then return end
+  if not (db and key) then return end
   local quests = {}
   for _, writ in ipairs(ns.writs) do
-    if writ.quest and ns.DoneToday(writ.quest) then quests[writ.quest] = true end
+    if writ.quest and ns.Done(writ.quest) then quests[writ.quest] = true end
   end
-  db.doneToday = db.doneToday or {}
-  db.doneToday[key] = { reset = time() + (untilReset() or 86400), quests = quests }
+  db.done = db.done or {}
+  db.done[key] = quests
+  -- What was kept while the writs were dailies: a day's turn-ins, gone at the reset.
+  db.doneToday = nil
 end
 
---- True once character `key` has handed in a writ's quest today: the game's word for the
---- character played, what was noted on the others before today's reset.
-function ns.CharacterDoneToday(key, quest)
-  if not key or key == ns.Character() then return ns.DoneToday(quest) end
-  local saved = ns.db and ns.db.doneToday and ns.db.doneToday[key]
-  if not (saved and saved.quests and saved.quests[quest]) then return false end
-  return (tonumber(saved.reset) or 0) > (time and time() or 0)
+--- True once character `key` has handed in a writ's quest: the game's word for the
+--- character played, what was noted when last played for the others.
+function ns.CharacterDone(key, quest)
+  if not key or key == ns.Character() then return ns.Done(quest) end
+  local saved = ns.db and ns.db.done and ns.db.done[key]
+  return saved ~= nil and saved[quest] == true
 end
 
 -- "A" or "H", nil before the game knows (or for a neutral character).
@@ -688,7 +681,7 @@ end
 
 --- "holding" the writ, and "ready" when the requested items are in the bags too.
 function ns.WritState(writ)
-  if ns.DoneToday(writ.quest) then return "done" end
+  if ns.Done(writ.quest) then return "done" end
   if ns.Count(writ.writItem) > 0 then
     if ns.Count(writ.item) >= writ.count then return "ready" end
     return "holding"
@@ -836,45 +829,47 @@ function ns.Reputation()
   return rep
 end
 
---- What is left to hand in today, per writ tier and in all:
---- { [tier] = { open, total, rep }, open = n, total = n, rep = n }.
-function ns.Today()
-  local today = { open = 0, total = 0, rep = 0 }
-  for tier = 1, #ns.WRIT_TIERS do today[tier] = { open = 0, total = 0, rep = 0 } end
+--- How far the player is through the writs, per writ tier and in all: what is handed in,
+--- what is still open, and the reputation the open ones are worth.
+--- { [tier] = { done, open, total, rep }, done = n, open = n, total = n, rep = n }.
+function ns.Completion()
+  local all = { done = 0, open = 0, total = 0, rep = 0 }
+  for tier = 1, #ns.WRIT_TIERS do all[tier] = { done = 0, open = 0, total = 0, rep = 0 } end
   for _, writ in ipairs(ns.writs) do
     if ns.ForPlayer(writ) then
-      local t = today[writ.tier]
-      t.total, today.total = t.total + 1, today.total + 1
-      if not ns.DoneToday(writ.quest) then
+      local t = all[writ.tier]
+      t.total, all.total = t.total + 1, all.total + 1
+      if ns.Done(writ.quest) then
+        t.done, all.done = t.done + 1, all.done + 1
+      else
         local gain = ns.WRIT_REP[writ.tier]
-        t.open, today.open = t.open + 1, today.open + 1
-        t.rep, today.rep = t.rep + gain, today.rep + gain
+        t.open, all.open = t.open + 1, all.open + 1
+        t.rep, all.rep = t.rep + gain, all.rep + gain
       end
     end
   end
-  return today
+  return all
 end
 
---- What reaching `goal` reputation through writs roughly costs, handing in at most
---- `perDay` writs a day (nil: every writ there is), the cheapest per rep first.
+--- What reaching `goal` reputation through writs roughly costs, the cheapest per rep
+--- first; nil `goal`: every writ still open.
 ---
---- Each writ is a daily, so a day offers each of the player's writs once; the first day
---- only those not handed in today. A day takes the perDay cheapest, and the last day
---- only as many of those as the goal still needs. Writs with a whole price go first,
---- then those with a price for one part, then those with none. A writ's cost is what
---- ns.WritCost nets: the writ and its material, less the coin pouch.
+--- Each writ is handed in once (a one-time quest since 2026-12-08), so only the writs
+--- not handed in yet count. Writs with a whole price go first, then those with a price
+--- for one part, then those with none. A writ's cost is what ns.WritCost nets: the writ
+--- and its material, less the coin pouch.
 ---
---- { cost (copper), days, writs (handed in), rep, daily (the rep a full day brings),
----   partial (a writ used has no price, or a price for one part only), old (a price
----   used is OLD_PRICE_DAYS or more old), none (no writ to hand in) }
-function ns.WritPlan(goal, perDay)
+--- { cost (copper), writs (handed in), rep, partial (a writ used has no price, or a
+---   price for one part only), old (a price used is OLD_PRICE_DAYS or more old), none
+---   (no writ open), short (every open writ together gives less than `goal`) }
+function ns.WritPlan(goal)
   local list = {}
   for _, writ in ipairs(ns.writs) do
-    if ns.ForPlayer(writ) then
+    if ns.ForPlayer(writ) and not ns.Done(writ.quest) then
       local c = ns.WritCost(writ)
       local rank = (not c.net and 3) or (c.partial and 2) or 1
       list[#list + 1] = { writ = writ, cost = c, rank = rank, rep = ns.WRIT_REP[writ.tier],
-        perRep = c.perRep or 0, done = ns.DoneToday(writ.quest) }
+        perRep = c.perRep or 0 }
     end
   end
   table.sort(list, function(a, b)
@@ -882,54 +877,17 @@ function ns.WritPlan(goal, perDay)
     if a.perRep ~= b.perRep then return a.perRep < b.perRep end
     return a.writ.quest < b.writ.quest
   end)
-  local plan = { cost = 0, days = 0, writs = 0, rep = 0, daily = 0, partial = false, old = false }
-  local take = perDay and math.min(perDay, #list) or #list
-  for i = 1, take do plan.daily = plan.daily + list[i].rep end
-  if goal <= 0 then return plan end
-  if plan.daily == 0 then plan.none = true return plan end
-  local function hand(e)
+  local plan = { cost = 0, writs = 0, rep = 0, partial = false, old = false }
+  if goal and goal <= 0 then return plan end
+  if #list == 0 then plan.none = true return plan end
+  for _, e in ipairs(list) do
+    if goal and plan.rep >= goal then break end
     plan.writs, plan.rep = plan.writs + 1, plan.rep + e.rep
     plan.cost = plan.cost + (e.cost.net or 0)
     if e.rank > 1 then plan.partial = true end
     if e.cost.old then plan.old = true end
   end
-  -- The first day: the writs still open today.
-  plan.days = 1
-  local n = 0
-  for _, e in ipairs(list) do
-    if plan.rep >= goal or (perDay and n >= perDay) then break end
-    if not e.done then
-      hand(e)
-      n = n + 1
-    end
-  end
-  -- Then whole days of the cheapest `take`, while the goal is more than a day away...
-  local dayCost, dayOld, dayPartial = 0, false, false
-  for i = 1, take do
-    local e = list[i]
-    dayCost = dayCost + (e.cost.net or 0)
-    dayOld = dayOld or e.cost.old
-    dayPartial = dayPartial or e.rank > 1
-  end
-  if plan.rep < goal then
-    local whole = math.floor((goal - plan.rep) / plan.daily)
-    if whole > 0 then
-      plan.days = plan.days + whole
-      plan.writs = plan.writs + whole * take
-      plan.rep = plan.rep + whole * plan.daily
-      plan.cost = plan.cost + whole * dayCost
-      plan.old = plan.old or dayOld
-      plan.partial = plan.partial or dayPartial
-    end
-  end
-  -- ...and a last day of as many as are still needed.
-  if plan.rep < goal then
-    plan.days = plan.days + 1
-    for i = 1, take do
-      if plan.rep >= goal then break end
-      hand(list[i])
-    end
-  end
+  plan.short = goal ~= nil and plan.rep < goal
   return plan
 end
 
@@ -1087,12 +1045,12 @@ events:SetScript("OnEvent", function(_, event, arg1)
   if event == "MAIL_INBOX_UPDATE" and not scanMail() then return end
   if QUEST_EVENTS[event] and ns.LocateSoon then ns.LocateSoon() end
   if event == "QUEST_TURNED_IN" and ns.Learn then ns.Learn(arg1) end
-  if event == "PLAYER_ENTERING_WORLD" then ns.SaveDoneToday() end
+  if event == "PLAYER_ENTERING_WORLD" then ns.SaveDone() end
   ns.Changed()
   -- The completed flag can trail the turn-in by a moment.
   if event == "QUEST_TURNED_IN" then
     C_Timer.After(1.5, function()
-      ns.SaveDoneToday()
+      ns.SaveDone()
       ns.Changed()
     end)
   end
