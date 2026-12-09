@@ -9,12 +9,14 @@ Each release replaces ns.WHATS_NEW with its own version and changes.
 local _, ns = ...
 
 ns.WHATS_NEW = {
-  version = "0.14.0",
+  version = "0.15.0",
   items = {
-    { "Leave writs out", "On the Turn-ins page click the X at the end of a row to disable that writ. "
-      .. "It is then disregarded for the cost calculations and is not bought when buying the zone. "
-      .. "Disabled rows turn red, click the X again to enable them" },
-    { "Turn-ins", "7 more writs have a known turn-in, 146 of 150 now" },
+    { "One-time writs", "Since the hotfix of December 8 writs are one-time quests instead of dailies. "
+      .. "The Writs and Turn-ins pages now show which writs you have completed and move them to the bottom" },
+    { "New rewards", "Writs give 175, 225 and 300 reputation by tier, and their coin pouches up to 1g, 2g 50s and 6g. "
+      .. "The pouch averages in the cost are estimates until more pouches are opened" },
+    { "Overview", "Completion shows how many writs of each tier you have handed in and the reputation still open. "
+      .. "Cost now counts only the writs you have left" },
   },
 }
 
