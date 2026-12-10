@@ -93,9 +93,22 @@ end
 
 local ZONE = 3 -- Enum.UIMapType.Zone
 
+-- Places the continent map files under the wrong zone: they sit where two zones' outlines
+-- meet, and are only reached through the other one. { map, x, y, r }: a square r map
+-- percent either side of x, y on the map of the zone they belong to.
+local POCKETS = {
+  -- Archmage Xylem's tower (and Joy Ar'nareth, Rayan Dawnrisen at its foot): inside
+  -- Winterspring's outline, reached only through Azshara.
+  { 1447, 29.6, 40.2, 2 },
+  -- Furious Shadowforge Digger: inside Loch Modan's outline, reached only through the
+  -- Badlands.
+  { 1418, 44.3, 11.4, 2 },
+}
+
 --- The zone a map point really lies in, and the point on that zone's own map: map, x, y
 --- (0-1). nil when the game can't say. A zone map only knows itself, so this asks the
---- continent map, which is how the game tells which zone the cursor is over.
+--- continent map, which is how the game tells which zone the cursor is over (except in
+--- POCKETS).
 local function settle(map, x, y)
   if not (C_Map and C_Map.GetMapInfoAtPosition and C_Map.GetWorldPosFromMapPos
     and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
@@ -103,6 +116,14 @@ local function settle(map, x, y)
   if continent == 0 then return nil end
   local ok, instance, world = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
   if not ok or not world then return nil end
+  for _, p in ipairs(POCKETS) do
+    local okp, _, pos = pcall(C_Map.GetMapPosFromWorldPos, instance, world, p[1])
+    local px, py
+    if okp and pos then px, py = pos:GetXY() end
+    if px and py and math.abs(px * 100 - p[2]) <= p[4] and math.abs(py * 100 - p[3]) <= p[4] then
+      return p[1], px, py
+    end
+  end
   local ok2, _, at = pcall(C_Map.GetMapPosFromWorldPos, instance, world, continent)
   if not ok2 or not at then return nil end
   local ok3, info = pcall(C_Map.GetMapInfoAtPosition, continent, at:GetXY())

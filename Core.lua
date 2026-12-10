@@ -903,7 +903,8 @@ end
 -- writ and crate names by tier, "rarity" in the game's colour for the item. theme: "modern"
 -- draws the windows flat and dark, "classic" with the game's own frames (Theme.lua).
 -- pins: the world map's turn-in markers are shown (also the minimap button's right-click);
--- pinSize their size, 1 the normal; pinZoom: they grow as the map zooms in (Map.lua).
+-- pinSize their size, 1 the normal; pinZoom: they grow as the map zooms in; pinsDone: NPCs
+-- whose writs are all turned in keep their marker, greyed out (off: no marker) (Map.lua).
 -- ttWrit, ttCrate and ttWrit*/ttCrate* (Tooltips.lua): the tooltip lines, on unless false.
 -- showProfession, showOwned: the writs and crates pages show their Profession and Owned
 -- columns until the column menu says otherwise (off: hidden).
@@ -911,7 +912,7 @@ end
 -- game allows it, "search" item by item. scanCount: a search scan counts what is listed
 -- at the scanned price after, for the scanCountMax cheapest writs and crates (0 all).
 local DEFAULTS = { page = "overview", writSort = "level", crateSort = "level", turninSort = "name", pins = true, ownerNames = 1,
-  pinSize = 1, pinZoom = true,
+  pinSize = 1, pinZoom = true, pinsDone = false,
   writCost = "per", crateCost = "per", repScale = 100, favorScale = 1,
   itemColor = "tier", wishClick = "right", turninRows = "writ", showProfession = false, showOwned = false,
   theme = "modern", mailWhat = "writs", scanMode = "download", scanCount = false, scanCountMax = 25 }

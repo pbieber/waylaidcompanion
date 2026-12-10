@@ -12,8 +12,10 @@ A writ's or crate's own tooltip: Tooltips.lua.
 The markers are plain frames on the map's canvas, placed by hand, so nothing here goes
 through the map's own pin pools (which want XML templates and are easy to taint). On a
 zone's own map a marker sits at its zone coordinates; on a continent map those are
-converted through world coordinates. Options: the markers' size, whether they grow as the
-map zooms in, and whether they show at all (also the minimap button's right-click).
+converted through world coordinates. An NPC whose writs are all turned in gets no marker,
+unless Options say to show them (pinsDone, off by default), greyed out. Options: the
+markers' size, whether they grow as the map zooms in, and whether they show at all (also the
+minimap button's right-click).
 
 With OpenMap (an addon: one seamless map of the world) showing its stitched map, markers are
 placed through its API (OpenMapAPI) all over it, not only on the zone underneath; they grow
@@ -227,8 +229,11 @@ local function refresh()
 
     for _, stop in ipairs(stops) do
       local x, y
-      if api then x, y = placeStitched(api, stop.npc.map, stop.npc.x, stop.npc.y, shown) end
-      if not x then x, y = place(stop.npc.map, stop.npc.x, stop.npc.y, shown) end
+      -- An NPC whose writs are all turned in has nothing left to do: no marker, unless
+      -- the options ask for them (drawn greyed out).
+      local skip = not stop.camp and stop.open == 0 and not ns.db.pinsDone
+      if not skip and api then x, y = placeStitched(api, stop.npc.map, stop.npc.x, stop.npc.y, shown) end
+      if not skip and not x then x, y = place(stop.npc.map, stop.npc.x, stop.npc.y, shown) end
       if x then
         used = used + 1
         local pin = pins[used]

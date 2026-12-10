@@ -11,8 +11,9 @@ The Options page: how the writs and crates pages show cost, and how characters a
   crates pages.
   - Items: names coloured by writ or crate tier, or by the item's rarity as in game.
   - World map: the turn-in markers' size (a slider, 25 to 200%, with a marker drawn at
-    that size beside it; on OpenMap's map times its Icon size), whether they show (the same setting as the minimap button's right-click), and
-    whether they grow as the map zooms in.
+    that size beside it; on OpenMap's map times its Icon size), whether they show (the same setting as the minimap button's right-click),
+    whether they grow as the map zooms in, and whether NPCs with all their writs turned in
+    keep a marker (off by default).
   - Turn-ins: the page lists each zone's writs with the NPC beside each (the default), or its NPCs.
   - Wishlist: whether a right-click adds to it, or only a shift-right-click; whether what
     the target lacks glows in the bags, bank and mailbox.
@@ -267,10 +268,15 @@ function ns.BuildOptions(parent, width)
     GameTooltip:AddLine("With OpenMap: they grow from its whole-world view to its deepest zoom.",
       0.8, 0.8, 0.8, true)
   end, 2 * (BUTTON_W + 4))
+  checkbox(top - 28 - 2 * ROW, "pinsDone", "Show completed NPCs", function()
+    GameTooltip:SetText("Completed NPCs", 1, 0.82, 0)
+    GameTooltip:AddLine("NPCs whose writs you have all turned in have no marker on the map. "
+      .. "Ticked: they keep theirs, greyed out.", 1, 1, 1, true)
+  end)
   note("The size of the markers for writ turn-ins and the crate camp on the world map, "
-    .. "zoomed out. On OpenMap's map, also times its own Icon size.", top - 28 - 2 * ROW)
+    .. "zoomed out. On OpenMap's map, also times its own Icon size.", top - 28 - 3 * ROW)
 
-  top = top - 28 - 2 * ROW - 34
+  top = top - 28 - 3 * ROW - 34
   heading("Turn-ins", top)
   choice("List", top - 28, "turninRows", { { "writ", "Writs" }, { "npc", "NPCs" } })
   note("Writs: lists the writs in each zone. NPCs: lists the NPCs in each zone and "
