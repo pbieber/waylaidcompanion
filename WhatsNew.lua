@@ -9,14 +9,12 @@ Each release replaces ns.WHATS_NEW with its own version and changes.
 local _, ns = ...
 
 ns.WHATS_NEW = {
-  version = "0.15.0",
+  version = "0.16.0",
   items = {
-    { "One-time writs", "Since the hotfix of December 8 writs are one-time quests instead of dailies. "
-      .. "The Writs and Turn-ins pages now show which writs you have completed and move them to the bottom" },
-    { "New rewards", "Writs give 175, 225 and 300 reputation by tier, and their coin pouches up to 1g, 2g 50s and 6g. "
-      .. "The pouch averages in the cost are estimates until more pouches are opened" },
-    { "Overview", "Completion shows how many writs of each tier you have handed in and the reputation still open. "
-      .. "Cost now counts only the writs you have left" },
+    { "World map", "NPCs whose writs you have all handed in no longer get a marker. "
+      .. "Tick Show completed NPCs in the Options to keep them, greyed out" },
+    { "Turn-in zones", "Archmage Xylem's tower is listed in Azshara again, not Winterspring, and the "
+      .. "Furious Shadowforge Digger in the Badlands, not Loch Modan" },
   },
 }
 
