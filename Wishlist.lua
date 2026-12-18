@@ -8,6 +8,9 @@ and mailbox of the character played (the game's own frames), unless turned off u
 Options. Holding Alt makes the bags glow the writs handed in in the zone the player is in,
 and an open mailbox everything on the wishlist.
 
+Writs the character played has already handed in are tinted red in the same bags, bank and
+mailbox, whatever the target and the glow option.
+
 A right-click adds to it (UI.lua): on a writ, its writ and material; on a crate, the crate
 and its cheapest material; on one of a crate's materials, the crate and that material; on
 a turn-in NPC or a zone, every writ handed in there and their material. Adding the same
@@ -364,7 +367,8 @@ end
 
 -- ---------------------------------------------------------------------------
 -- The glow: while another character is the target, what it still lacks glows green in
--- the bags, bank and mailbox of the character played, so it can be mailed over.
+-- the bags, bank and mailbox of the character played, so it can be mailed over. Writs the
+-- character played has handed in are tinted red there too.
 -- ---------------------------------------------------------------------------
 
 if not CreateFrame then return end
@@ -418,6 +422,41 @@ local function unglowAll()
   for _, g in pairs(glows) do
     for _, t in ipairs(g) do t:Hide() end
   end
+end
+
+-- The red tints over writs the character played has handed in, kept by button like the
+-- glows.
+local tints = {}
+local RED = { 1, 0.1, 0.1, 0.45 }
+
+--- Tint a button red: a see-through red over its icon, under its count and the game's
+--- quest border (so the count stays readable).
+local function tint(button)
+  local t = tints[button]
+  if not t then
+    local name = button:GetName()
+    local icon = button.icon or button.Icon
+      or (name and (_G[name .. "IconTexture"] or _G[name .. "Icon"]))
+    t = button:CreateTexture(nil, "ARTWORK", nil, 1)
+    t:SetColorTexture(RED[1], RED[2], RED[3], RED[4])
+    t:SetAllPoints(icon or button)
+    tints[button] = t
+  end
+  t:Show()
+end
+
+local function untintAll()
+  for _, t in pairs(tints) do t:Hide() end
+end
+
+--- The writ items whose quest the character played has handed in: { [writ item] = true },
+--- nil when there are none.
+local function doneWrits()
+  local out, any = {}, false
+  for _, writ in ipairs(ns.writs) do
+    if writ.writItem and writ.quest and ns.Done(writ.quest) then out[writ.writItem], any = true, true end
+  end
+  return any and out or nil
 end
 
 --- Whether Alt is held: then the bags glow this zone's writs, and an open mailbox (its
@@ -519,15 +558,21 @@ local function itemButtons(frame, fallbackBag)
   return out
 end
 
---- Glow each shown button whose item is wanted, and only those.
+--- Glow each shown button whose item is wanted, and only those; tint red each that holds
+--- a writ the character played has handed in.
 local function update()
   unglowAll()
+  untintAll()
   local forBags, forMail = wanted()
-  if not forBags then return end
+  local done = doneWrits()
+  if not (forBags or done) then return end
   local function slot(button, bag, id, want)
     if button and button:IsShown() then
       id = id or (bag and GetItemID and GetItemID(bag, button:GetID()))
-      if id and (want or forBags)[id] then glow(button) end
+      if not id then return end
+      want = want or forBags
+      if want and want[id] then glow(button) end
+      if done and done[id] then tint(button) end
     end
   end
   -- The bags, and the bank's own bags.
@@ -557,12 +602,18 @@ local function update()
       local button = _G["MailItem" .. i .. "Button"]
       if button and button:IsShown() then
         local index = button.index or ((page - 1) * INBOX_ROWS + i)
+        local glowed, tinted = false, false
         for s = 1, ATTACHMENTS do
           local id = inboxItem(index, s)
-          if id and forMail[id] then
+          if id and not glowed and forMail and forMail[id] then
             glow(button)
-            break
+            glowed = true
           end
+          if id and not tinted and done and done[id] then
+            tint(button)
+            tinted = true
+          end
+          if glowed and tinted then break end
         end
       end
     end
@@ -614,7 +665,7 @@ glower:SetScript("OnUpdate", function(self, elapsed)
   now()
 end)
 for _, event in ipairs({ "BAG_UPDATE_DELAYED", "ITEM_LOCK_CHANGED", "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED",
-  "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MODIFIER_STATE_CHANGED" }) do
+  "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MODIFIER_STATE_CHANGED", "QUEST_TURNED_IN" }) do
   pcall(glower.RegisterEvent, glower, event)
 end
 glower:SetScript("OnEvent", function(_, event, key)

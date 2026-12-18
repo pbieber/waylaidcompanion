@@ -113,7 +113,7 @@ At the foot of the page:
 - **Clear** empties the wishlist. The first click asks (**Click again to clear**); a second click within three seconds clears it.
 - At the right, what the wishlist is worth handed in: the reputation of its writs and the Merchant's Favor of its crates (**+ ?** when a crate's favor isn't known yet).
 
-While another character is the target, what it still lacks glows green in your bags, bank and mailbox (the game's own windows, not bag addons or TradeSkillMaster's mail window), so you can mail it over; untick **Glow in bags, bank and mail** under Options to turn that off. Hold **Alt**: your bags glow the writs handed in in the zone you are in, and an open mailbox everything on the wishlist, whoever it is for.
+While another character is the target, what it still lacks glows green in your bags, bank and mailbox (the game's own windows, not bag addons or TradeSkillMaster's mail window), so you can mail it over; untick **Glow in bags, bank and mail** under Options to turn that off. Hold **Alt**: your bags glow the writs handed in in the zone you are in, and an open mailbox everything on the wishlist, whoever it is for. Writs your character has already handed in are tinted red in the same bags, bank and mailbox, so the ones it can no longer use stand out.
 
 ## Writs on other characters
 
