@@ -9,12 +9,11 @@ Each release replaces ns.WHATS_NEW with its own version and changes.
 local _, ns = ...
 
 ns.WHATS_NEW = {
-  version = "0.16.0",
+  version = "0.16.1",
   items = {
-    { "World map", "NPCs whose writs you have all handed in no longer get a marker. "
-      .. "Tick Show completed NPCs in the Options to keep them, greyed out" },
-    { "Turn-in zones", "Archmage Xylem's tower is listed in Azshara again, not Winterspring, and the "
-      .. "Furious Shadowforge Digger in the Badlands, not Loch Modan" },
+    { "Bags and mail", "Writs this character has already handed in are tinted red in your bags, "
+      .. "bank and mailbox, so the ones it can no longer use stand out" },
+    { "Turn-ins", "The last four writs now have their turn-in NPC: every writ's turn-in is known" },
   },
 }
 
