@@ -30,6 +30,7 @@ ns.RECORDED_NPCS = {
   [9272] = { "Spark Nilminer", 1449, 43.5, 7.42, "Un'Goro Crater" },
   [9273] = { "Petra Grossen", 1449, 43.7, 7.24, "Un'Goro Crater" },
   [9619] = { "Torwa Pathfinder", 1449, 71.64, 75.96, "Un'Goro Crater" },
+  [10305] = { "Umi Rumplesnicker", 1452, 60.88, 37.62, "Winterspring" },
   [10921] = { "Taronn Redfeather", 1448, 50.89, 81.62, "Felwood" },
   [10922] = { "Greta Mosshoof", 1448, 51.21, 82.11, "Felwood" },
   [10924] = { "Ivy Leafrunner", 1448, 50.96, 81.58, "Felwood" },
@@ -49,6 +50,7 @@ ns.RECORDED_NPCS = {
   [11863] = { "Azore Aldamort", 1443, 38.88, 27.16, "Desolace" },
   [12024] = { "Meliri", 1450, 51.18, 42.31, "Moonglade" },
   [12029] = { "Narianna", 1450, 53.34, 42.7, "Moonglade" },
+  [12956] = { "Zannok Hidepiercer", 1451, 82, 17.74, "Silithus" },
   [12959] = { "Nergal", 1449, 43.27, 7.73, "Un'Goro Crater" },
   [13656] = { "Willow", 1443, 62.2, 39.63, "Desolace" },
   [13717] = { "Centaur Pariah", 1443, 50.42, 86.65, "Desolace" },
@@ -63,12 +65,13 @@ ns.RECORDED_NPCS = {
   [15194] = { "Hermit Ortell", 1451, 67.19, 69.76, "Silithus" },
   [249235] = { "Kaylaena Springwhisper", 2482, 60.1, 61.18, "Mount Hyjal" },
   [257322] = { "Murache", 1440, 64.77, 80.15, "Ashenvale" },
-  [257425] = { "Ziv'al", 1447, 52.51, 22.03, "Azshara" },
+  [257425] = { "Ziv'al", 1447, 52.53, 22.05, "Azshara" },
   [257429] = { "Furious Shadowforge Digger", 1418, 44.29, 11.42, "Badlands" },
   [257437] = { "Garyanne Fleezlebop", 1418, 67.69, 51.7, "Badlands" },
   [257673] = { "Ugkragg", 1428, 38.42, 35.44, "Burning Steppes" },
   [257743] = { "Hastings", 1430, 46.99, 75.32, "Deadwind Pass" },
   [257750] = { "Calliard", 1430, 48.35, 68.72, "Deadwind Pass" },
+  [258908] = { "Noruu", 2482, 68.73, 48.01, "Mount Hyjal" },
   [261961] = { "Hekshi", 1434, 50.66, 19.26, "Stranglethorn Vale" },
   [261992] = { "Injured Soldier", 1423, 62.99, 43.24, "Eastern Plaguelands" },
   [261998] = { "Cenarion Hold Berserker", 1451, 56.45, 36.28, "Silithus" },
@@ -85,7 +88,7 @@ ns.RECORDED_NPCS = {
   [262379] = { "Bullets Bigblast", 1435, 69.98, 41.6, "Swamp of Sorrows" },
   [262388] = { "Juo", 1425, 80.13, 55.39, "The Hinterlands" },
   [270919] = { "Ugbert", 1445, 40.99, 27.88, "Dustwallow Marsh" },
-  [619030] = { "Scorched Dwarf", 1428, 84.4, 26.8, "Burning Steppes" },
+  [619030] = { "Scorched Dwarf", 1428, 84.37, 26.83, "Burning Steppes" },
   [642320] = { "Battered Trunk", 1431, 26.27, 36.19, "Duskwood" },
   [642497] = { "An Old Tombstone", 1422, 49.88, 77.5, "Western Plaguelands" },
 }
@@ -186,6 +189,7 @@ ns.RECORDED_WRITS = {
   [94327] = 257673, -- Orcish War Leggings
   [94328] = 257750, -- Mithril Spurs
   [94329] = 261992, -- Imperial Plate Chest
+  [94330] = 14348, -- Darkrune Gauntlets
   [94331] = 261998, -- Huge Thorium Battleaxe
   [94332] = 262033, -- Arcanite Skeleton Key
   [94333] = 11185, -- Ebon Shiv
@@ -197,12 +201,14 @@ ns.RECORDED_WRITS = {
   [94339] = 249235, -- Field Repair Bot 74A
   [94340] = 15175, -- Truesilver Transformer
   [94341] = 262033, -- Sniper Scope
+  [94342] = 10305, -- Tranquil Mechanical Yeti
   [94343] = 257425, -- Wicked Leather Pants
   [94344] = 7363, -- Gordok Ogre Suit
   [94345] = 619030, -- Volcanic Breastplate
   [94346] = 257743, -- Runic Leather Headband
   [94347] = 11536, -- Wicked Leather Bracers
   [94348] = 14348, -- Chimeric Vest
+  [94349] = 12956, -- Heavy Scorpid Helm
   [94350] = 262016, -- Runic Leather Bracers
   [94351] = 11183, -- Frostsaber Boots
   [94352] = 11707, -- Wizardweave Turban
@@ -210,6 +216,7 @@ ns.RECORDED_WRITS = {
   [94354] = 14437, -- Runecloth Boots
   [94355] = 257743, -- Tuxedo Jacket
   [94356] = 11140, -- Felcloth Boots
+  [94357] = 258908, -- Cenarion Herb Bag
   [94358] = 15194, -- Shadoweave Mask
   [94359] = 642497, -- Ghostweave Vest
   [94360] = 262044, -- Soul Pouch
@@ -578,15 +585,15 @@ ns.RECORDED_REWARDS = {
     } },
   },
   ["Durotar Supply and Logistics"] = {
-    [248196] = { npc = "Apothecary Durelle", time = 1796805574, items = {
+    [248196] = { npc = "Apothecary Durelle", time = 1797009541, items = {
       { id = 250381, name = "Recipe: Elixir of Lesser Spirit", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250367, name = "Recipe: Lesser Cleric's Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250990, name = "Recipe: Mender's Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250978, name = "Recipe: Spellblasting Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250984, name = "Recipe: Frenzy Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250367, name = "Recipe: Lesser Cleric's Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250376, name = "Recipe: Lesser Mageblood Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250378, name = "Recipe: Lesser Arcane Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250388, name = "Recipe: Elixir of Lesser Intellect", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250378, name = "Recipe: Lesser Arcane Elixir", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250984, name = "Recipe: Frenzy Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250990, name = "Recipe: Mender's Potion", price = 0, quantity = 1, costs = { { value = 45, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250383, name = "Recipe: Elixir of Greater Spirit", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250377, name = "Recipe: Greater Mageblood Elixir", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250997, name = "Recipe: Dragonfire Potion", price = 0, quantity = 1, standing = 5, costs = { { value = 120, name = "Merchant's Favor", icon = 135725 } } },
@@ -595,16 +602,16 @@ ns.RECORDED_REWARDS = {
       { id = 250981, name = "Recipe: Major Spellblasting Potion", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250379, name = "Recipe: Elixir of Nature Power", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250372, name = "Recipe: Elixir of Wicked Regeneration", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250998, name = "Recipe: Potion of Elemental Purging", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250993, name = "Recipe: Major Mender's Potion", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250373, name = "Recipe: Elixir of the Owl", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250994, name = "Recipe: Potion of Venomous Blood", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250386, name = "Recipe: Elixir of Ferocity", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250384, name = "Recipe: Elixir of the Whale", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250374, name = "Recipe: Elixir of Sages", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250364, name = "Recipe: Elixir of Cunning", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250995, name = "Recipe: Caustic Smog Potion", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250365, name = "Recipe: Elixir of the Phalanx", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
-      { id = 250998, name = "Recipe: Potion of Elemental Purging", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
+      { id = 250994, name = "Recipe: Potion of Venomous Blood", price = 0, quantity = 1, standing = 6, costs = { { value = 180, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250987, name = "Recipe: Major Frenzy Potion", price = 0, quantity = 1, standing = 6, costs = { { value = 240, name = "Merchant's Favor", icon = 135725 } } },
       { id = 250387, name = "Recipe: Elixir of the Grizzly", price = 0, quantity = 1, standing = 6, costs = { { value = 240, name = "Merchant's Favor", icon = 135725 } } },
       { id = 271621, name = "Alchemy Certification", price = 0, quantity = 1, costs = { { value = 1000, name = "Merchant's Favor", icon = 135725 } } },
